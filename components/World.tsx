@@ -1,13 +1,14 @@
 "use client";
 
 import { useFrame, useThree } from "@react-three/fiber";
-import { MeshCollider, RigidBody } from "@react-three/rapier";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { RigidBody, useRapier } from "@react-three/rapier";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as T from "three";
 import { type ChunkLoader } from "@/game/chunks";
 import { chunkAt, insidePolygon, projectOnRoad, type Chunk, type City, type Point, type Road } from "@/game/geo";
+import { CollisionGeometry } from "@/game/collision";
 import { speedBreaker } from "@/game/road-detail";
-import { announce, presets, useGame } from "@/game/store";
+import { presets, useGame } from "@/game/store";
 import { hdrEnvironments, randomFor as rng, streetArt } from "./WorldArt";
 import { LandmarkScenery } from "./Landmarks";
 import { ServiceScenery } from "./ServiceScenery";
@@ -117,6 +118,7 @@ const waterMaterial=new T.ShaderMaterial({
 function buildChunk(data:Chunk,near:boolean) {
   const street=new Batch(), trims=new Batch(), marks=new Batch(), walls=new Batch(), caps=new Batch(), water=new Batch(), grass=new Batch(), details=new Batch(), signs=new Batch();
   const foliage:Instance[]=[], trunks:Instance[]=[], lamps:Instance[]=[],bulbs:Instance[]=[],towers:Instance[]=[],rails:Instance[]=[];
+  const dividers:Road[]=[], bridgeEdges:{road:Road; offset:number}[]=[];
   const buildingBoxes=data.b.map(b=>{
     const ring=b[2][0], xs=ring.map(p=>p[0]), zs=ring.map(p=>p[1]);
     return [Math.min(...xs)-1,Math.min(...zs)-1,Math.max(...xs)+1,Math.max(...zs)+1];
@@ -157,15 +159,26 @@ function buildChunk(data:Chunk,near:boolean) {
         ribbon(trims,r,sidewalk,edge,.078,concrete);
         ribbon(trims,r,.14,side*w*.50,.082,curb);
         if(rank>=2&&near)ribbon(marks,r,.095,side*w*.463,.098,stripe);
-        if(bridge&&near)rails.push({p:[(x+x1)/2+(z1-z)/length*side*(w/2+sidewalk),(y+y1)/2+.72,(z+z1)/2-(x1-x)/length*side*(w/2+sidewalk)],s:[.12,.09,length],r:Math.atan2(x1-x,z1-z)});
+        if(y>.44&&y1>.44){
+          const offset=side*(w/2+sidewalk-.13);
+          bridgeEdges.push({road:r,offset});
+          if(near)for(const band of [.32,.71]){
+            const edge:Road=[...r];
+            ribbon(details,edge,.13,offset,band,curb);
+          }
+          if(near)rails.push({p:[(x+x1)/2+(z1-z)/length*offset,(y+y1)/2+.405,(z+z1)/2-(x1-x)/length*offset],s:[.17,.67,.17]});
+        }
       }
     }
     const humps=speedBreaker(r);
     for(const ramp of humps)ribbon(details,ramp,ramp[4],0,0,curb);
     if(near&&humps.length)for(let i=0;i<6;i++)ribbon(marks,humps[1],.24,(i-2.5)*w*.13,.006,ochre);
-    if(near&&rank>=4&&w>11&&!r[8]){
-      ribbon(trims,r,.62,0,.10,concrete);
-      if(length>8)ribbon(marks,r,.095,.42,.111,ochre);
+    if(near&&rank>=4&&w>11&&!r[8]&&length>23){
+      const t=Math.min(.34,6/length);
+      const divider:Road=[x+(x1-x)*t,z+(z1-z)*t,x1-(x1-x)*t,z1-(z1-z)*t,.62,y+(y1-y)*t,y1-(y1-y)*t,rank,0];
+      dividers.push(divider);
+      ribbon(trims,divider,.62,0,.22,concrete);
+      if(length>29)ribbon(marks,divider,.095,.42,.107,ochre);
     }
     if(rank>=2&&near){
       const repeat=10;
@@ -240,21 +253,40 @@ function buildChunk(data:Chunk,near:boolean) {
       if(insidePolygon(x,z,p))tree(x,z,random,true);
     }
   }
-  return {street:street.geo(),trims:trims.geo(),marks:marks.geo(),walls:walls.geo(),caps:caps.geo(),water:water.geo(),grass:grass.geo(),details:details.geo(),signs:signs.geo(),foliage,trunks,lamps,bulbs,towers,rails};
+  return {street:street.geo(),trims:trims.geo(),marks:marks.geo(),walls:walls.geo(),caps:caps.geo(),water:water.geo(),grass:grass.geo(),details:details.geo(),signs:signs.geo(),foliage,trunks,lamps,bulbs,towers,rails,dividers,bridgeEdges};
 }
 
-const Sector=memo(function Sector({data,detail,collision,art,shadows}: {data:Chunk;detail:boolean;collision:boolean;art:ReturnType<typeof streetArt>;shadows:boolean}) {
+function SectorCollision({id,data,mesh,loader}:{id:string;data:Chunk;mesh:ReturnType<typeof buildChunk>;loader:ChunkLoader}){
+  const {world,rapier}=useRapier();
+  useLayoutEffect(()=>{
+    const walls=new CollisionGeometry(), surfaces=new CollisionGeometry();
+    for(const building of data.b)walls.building(building);
+    for(const r of data.r){
+      if((r[5]>.03||r[6]>.03)&&r[7]>=0)surfaces.road(r,r[4]+(r[7]>=2?3:1.6));
+      for(const ramp of speedBreaker(r))surfaces.road(ramp,ramp[4],0,0,.17);
+    }
+    for(const {road,offset} of mesh.bridgeEdges)walls.road(road,.15,offset,.82,.77);
+    for(const divider of mesh.dividers)walls.road(divider,.62,0,.22,.32);
+    for(const {p,s,r} of [...mesh.trunks,...mesh.lamps,...mesh.rails])walls.box(p,s,r);
+    const wallMesh=walls.mesh();
+    const make=(mesh:ReturnType<CollisionGeometry["mesh"]>)=>mesh&&world.createCollider(
+      rapier.ColliderDesc.trimesh(mesh.vertices,mesh.indices,rapier.TriMeshFlags.FIX_INTERNAL_EDGES)
+        .setFriction(.68).setContactSkin(.012));
+    const solids=make(wallMesh), deck=make(surfaces.mesh());
+    if(solids)loader.setSolid(solids.handle,true);
+    loader.setPhysical(id,true);
+    return ()=>{
+      loader.setPhysical(id,false);
+      if(solids){loader.setSolid(solids.handle,false);if(solids.isValid())world.removeCollider(solids,true);}
+      if(deck?.isValid())world.removeCollider(deck,true);
+    };
+  },[id,data,mesh,loader,world,rapier]);
+  return null;
+}
+
+const Sector=memo(function Sector({id,data,detail,collision,loader,art,shadows}: {id:string;data:Chunk;detail:boolean;collision:boolean;loader:ChunkLoader;art:ReturnType<typeof streetArt>;shadows:boolean}) {
   const mesh=useMemo(()=>buildChunk(data,detail),[data,detail]);
   useEffect(()=>()=>{for(const value of Object.values(mesh))if(value instanceof T.BufferGeometry)value.dispose();},[mesh]);
-  const raised=useMemo(()=>{
-    const b=new Batch();
-    for(const r of data.r){
-      if((r[5]>.03||r[6]>.03)&&r[7]>=0)ribbon(b,r,r[4]+(r[7]>=2?3:1.6),0,.02,white);
-      for(const ramp of speedBreaker(r))ribbon(b,ramp,ramp[4],0,0,white);
-    }
-    return b.geo();
-  },[data]);
-  useEffect(()=>()=>raised.dispose(),[raised]);
   return <>
     <mesh geometry={mesh.grass} material={flatMat} receiveShadow/>
     <mesh geometry={mesh.water} material={waterMaterial}/>
@@ -265,11 +297,7 @@ const Sector=memo(function Sector({data,detail,collision,art,shadows}: {data:Chu
     <mesh geometry={mesh.caps} material={flatMat} castShadow={shadows&&detail} receiveShadow/>
     {detail&&mesh.details.attributes.position.count>0&&<mesh geometry={mesh.details} material={flatMat} receiveShadow/>}
     {detail&&mesh.signs.attributes.position.count>0&&<mesh geometry={mesh.signs} material={art.signs}/>}
-    {collision&&<RigidBody type="fixed" colliders={false}>
-      {mesh.walls.attributes.position.count>0&&<MeshCollider type="trimesh"><mesh geometry={mesh.walls} visible={false}/></MeshCollider>}
-      {mesh.caps.attributes.position.count>0&&<MeshCollider type="trimesh"><mesh geometry={mesh.caps} visible={false}/></MeshCollider>}
-      {raised.attributes.position.count>0&&<MeshCollider type="trimesh"><mesh geometry={raised} visible={false}/></MeshCollider>}
-    </RigidBody>}
+    {collision&&<SectorCollision id={id} data={data} mesh={mesh} loader={loader}/>}
     <Instances items={mesh.foliage} kind="tree" castShadow={shadows} leaves={art.leaves}/>
     <Instances items={mesh.trunks} kind="trunk"/>
     <Instances items={mesh.lamps} kind="lamp"/>
@@ -312,23 +340,30 @@ export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader
     const ids=loader.nearby(...center,preset.radius);
     const start=ids.slice(0,Math.min(ids.length,9));
     async function stream(){
-      try {
-        const load=(keys:string[])=>Promise.all(keys.map(async id=>[id,await loader.load(id)] as [string,Chunk]));
-        const initial=await load(start);
-        if(!active)return;
-        const wanted=new Set(ids);
-        setSectors(previous=>[...new Map([...previous.filter(([id])=>wanted.has(id)),...initial])]);
-        const remaining=await load(ids.slice(start.length));
-        if(active)setSectors([...initial,...remaining]);
-      }catch(error){if(active)announce(error instanceof Error?error.message:"A city sector failed to load");}
+      const wanted=new Set(ids);
+      const load=async (keys:string[])=>{
+        const results=await Promise.allSettled(keys.map(async id=>[id,await loader.load(id)] as [string,Chunk]));
+        if(!active)return [];
+        const loaded=results.flatMap(result=>result.status==="fulfilled"?[result.value]:[]);
+        setSectors(previous=>[...new Map([...previous.filter(([id])=>wanted.has(id)),...loaded])]);
+        return keys.filter((_,i)=>results[i].status==="rejected");
+      };
+      const nearMisses=await load(start);
+      if(!active)return;
+      const farMisses=await load(ids.slice(start.length));
+      let missing=[...nearMisses,...farMisses];
+      while(active&&missing.length){
+        await new Promise(resolve=>setTimeout(resolve,1400));
+        if(active)missing=await load(missing);
+      }
     }
     void stream();
     return ()=>{active=false;};
   },[center,loader,preset.radius]);
   useEffect(()=>{
     onSectors(sectors.map(([,chunk])=>chunk));
-    if(sectors.length&&!useGame.getState().ready)useGame.setState({ready:true});
-  },[sectors,onSectors]);
+    if(sectors.length&&loader.canTravel([city.spawn[0],city.spawn[1]],[city.spawn[0],city.spawn[1]],5)&&!useGame.getState().ready)useGame.setState({ready:true});
+  },[sectors,onSectors,loader,city.spawn]);
   const navGeometry=useMemo(()=>{
     const markings=new Batch();
     for(let i=2;i<route.length-1;i++){
@@ -359,7 +394,7 @@ export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader
       const [x,z]=id.split("_").map(Number);
       const [a,b]=cell.split("_").map(Number);
       const cells=Math.max(Math.abs(a-x),Math.abs(b-z));
-      return <Sector key={id} data={data} detail={cells<=1 || quality==="Ultra"} collision={cells<=1} art={art} shadows={preset.shadows>0&&cells<=1}/>;
+      return <Sector key={id} id={id} data={data} loader={loader} detail={cells<=1 || quality==="Ultra"} collision={cells<=1} art={art} shadows={preset.shadows>0&&cells<=1}/>;
     })}
   </>;
 }

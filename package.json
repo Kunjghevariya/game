@@ -41,6 +41,7 @@
   },
   "private": true,
   "devDependencies": {
+    "@dimforge/rapier3d-compat": "0.19.2",
     "@electric-sql/pglite": "^0.6.3",
     "@mapbox/vector-tile": "^3.0.0",
     "@playwright/test": "^1.66.0",

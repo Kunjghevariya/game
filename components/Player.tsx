@@ -7,6 +7,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import * as T from "three";
 import type { ChunkLoader } from "@/game/chunks";
+import { cameraRadius, collisionEpsilon, fixedStep, sweepHull, vehicleHull } from "@/game/collision";
 import { projectOnRoad, type City } from "@/game/geo";
 import { look, pressed } from "@/game/input";
 import { advanceDrive, drivetrain, impactDamage, rideHeight, suspensionVelocity } from "@/game/drive";
@@ -73,6 +74,13 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
   const spec=vehicles.find(car=>car.id===vehicle)!;
   const bike=spec.id==="motorcycle"||spec.id==="scooter";
   const ride=rideHeight(spec.wheel);
+  const hull=useMemo(()=>vehicleHull(spec),[spec]);
+  const shapes=useMemo(()=>hull.map(({half})=>new rapier.Cuboid(...half)),[hull,rapier]);
+  const eye=useMemo(()=>new rapier.Ball(cameraRadius),[rapier]);
+  const walkingShape=useMemo(()=>new rapier.Capsule(.52,.28),[rapier]);
+  const identity=useMemo(()=>({x:0,y:0,z:0,w:1}),[]);
+  const fixed=rapier.QueryFilterFlags.ONLY_FIXED;
+  const solid=useMemo(()=>(collider:RapierCollider)=>loader.isSolid(collider.handle),[loader]);
   const controllerRef=useRef<ReturnType<typeof world.createCharacterController>|null>(null);
   useEffect(()=>{
     const control=world.createCharacterController(.03);
@@ -90,7 +98,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     focus:new T.Vector3(x,1.2,z), lastReport:0, hourTick:0, reset:0, vehicle:0,
     physicsReady:false,wheel:0,orbit:0,initialized:false, jumped:false, waterTime:0,
     engine:drivetrain(), slip:0,driveLoad:0,braking:false, previousSpeed:0, hitTime:0, ground:-.14, steerAngle:0,stepClock:0,
-    lastSafe:new T.Vector3(x,.6,z),
+    lastSafe:new T.Vector3(x,.6,z),lastYaw:heading,pendingSpawn:false,streamNotice:false,
   });
   const drag=useRef<number|null>(null);
   useEffect(()=>{
@@ -109,45 +117,89 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
 
   function groundAt(px:number,pz:number,py:number,exclude?:RapierRigidBody) {
     const ray=new rapier.Ray({x:px,y:py,z:pz},{x:0,y:-1,z:0});
-    const hit=world.castRay(ray,500,true,rapier.QueryFilterFlags.ONLY_FIXED,undefined,undefined,exclude);
+    const hit=world.castRay(ray,500,true,fixed,undefined,undefined,exclude);
     return hit?py-hit.timeOfImpact:-.14;
   }
 
-  function restore(px:number,pz:number,yaw:number,ground:number) {
+  function clearance(from:T.Vector3,to:T.Vector3,radius=eye){
+    const travel=to.clone().sub(from);
+    if(travel.lengthSq()<.000001)return to;
+    const hit=world.castShape(from,identity,travel,radius,collisionEpsilon,1,false,fixed);
+    return hit?from.clone().addScaledVector(travel,Math.max(0,hit.time_of_impact-.015)):to;
+  }
+
+  function spawnClear(px:number,pz:number,yaw:number,ground:number){
+    if(!loader.canTravel([px,pz],[px,pz],spec.length*.5+.2)||loader.solidAt(px,ground+.4,pz))return false;
+    const rotation=quat.setFromAxisAngle(liftAxis,yaw);
+    return hull.every(({offset},i)=>{
+      const point=new T.Vector3(...offset).applyQuaternion(rotation);
+      point.add(new T.Vector3(px,ground+ride+.045,pz));
+      return !world.intersectionWithShape(point,rotation,shapes[i],fixed);
+    });
+  }
+
+  function restore(px:number,pz:number,yaw:number,ground:number){
     const target=car.current;
-    if(!target)return;
+    if(!target||!spawnClear(px,pz,yaw,ground))return false;
     const s=state.current;
     s.carYaw=yaw;s.footYaw=yaw;s.lookYaw=0;s.lookPitch=0;s.go=0;s.walkY=0;s.waterTime=0;s.engine=drivetrain();s.previousSpeed=0;s.ground=ground;
-    s.saved.set(px,ground+.63,pz);s.lastSafe.copy(s.saved);
+    s.saved.set(px,ground+ride+.045,pz);s.lastSafe.copy(s.saved);s.lastYaw=yaw;
     protectRecovery(px,pz,spec.length,Date.now());
     s.foot.set(px,ground+.88,pz);s.drone.set(px,ground+22,pz);
     target.setTranslation(s.saved,true);target.setLinvel({x:0,y:0,z:0},true);
     target.setRotation(quat.setFromAxisAngle(liftAxis,yaw),true);
+    target.setAngvel({x:0,y:0,z:0},true);
     body.current?.setTranslation(s.mode==="walk"?s.foot:{x:px,y:-200,z:pz},true);
+    return true;
+  }
+
+  function roadSpawn(px:number,pz:number,preferred:number,ground:number,includeAnchor=false){
+    if(includeAnchor&&restore(px,pz,preferred,ground))return true;
+    const roads=(loader.here(px,pz)?.r??[]).filter(r=>r[7]>=0).map(r=>({r,hit:projectOnRoad(px,pz,r)}))
+      .filter(({hit})=>hit.distance<68).sort((a,b)=>a.hit.distance-b.hit.distance).slice(0,24);
+    for(const {r,hit} of roads){
+      const yaw=Math.atan2(r[2]-r[0],r[3]-r[1]);
+      for(const offset of [.22,0,-.20]){
+        const sx=hit.x+Math.cos(yaw)*r[4]*offset, sz=hit.z-Math.sin(yaw)*r[4]*offset;
+        const surface=groundAt(sx,sz,hit.y+.32,car.current??undefined);
+        if(restore(sx,sz,yaw,surface))return true;
+      }
+    }
+    return false;
+  }
+
+  function canStand(px:number,pz:number,y:number){
+    return loader.canTravel([px,pz],[px,pz],.32)&&!loader.solidAt(px,y,pz)&&
+      !world.intersectionWithShape({x:px,y,z:pz},identity,walkingShape,fixed);
   }
 
   useBeforePhysicsStep(()=>{
     const target=car.current, avatar=body.current;
     if(!target||!avatar||!capsule.current)return;
-    const game=useGame.getState(), s=state.current, dt=1/60;
+    const game=useGame.getState(), s=state.current, dt=fixedStep;
     if(!game.ready || game.paused)return;
     capsule.current.setEnabled(game.mode==="walk");
-    if(!s.physicsReady){s.physicsReady=true;restore(x,z,heading,-.14);return;}
 
-    if(game.resetVersion!==s.reset){
-      s.reset=game.resetVersion;s.vehicle=game.fleetVersion;
+    if(!s.physicsReady||game.resetVersion!==s.reset||s.pendingSpawn){
+      const initial=!s.physicsReady;
+      s.pendingSpawn=true;
+      if(!loader.canTravel([x,z],[x,z],spec.length*.5+.2)||!roadSpawn(x,z,heading,groundAt(x,z,.38,target),true)){
+        target.setLinvel({x:0,y:0,z:0},true);
+        if(game.point[0]!==x||game.point[1]!==z)useGame.setState({point:[x,z]});
+        return;
+      }
+      s.pendingSpawn=false;s.physicsReady=true;s.reset=game.resetVersion;s.vehicle=game.fleetVersion;
       useGame.setState({interior:null});
-      restore(x,z,heading,groundAt(x,z,20,target));
-      announce("Returned to the starting point");
-    }else if(game.fleetVersion!==s.vehicle){
+      if(!initial)announce("Returned to the starting point");
+      return;
+    }
+    if(game.fleetVersion!==s.vehicle){
       s.vehicle=game.fleetVersion;
       const fresh=s.mode==="drone"?s.drone:s.mode==="walk"?s.foot:vec(target.translation());
-      const roads=loader.here(fresh.x,fresh.z)?.r.filter(r=>r[7]>=0)??[];
-      const closest=roads.map(r=>({r,hit:projectOnRoad(fresh.x,fresh.z,r)})).sort((a,b)=>a.hit.distance-b.hit.distance)[0];
-      if(closest&&closest.hit.distance<72){
-        const {r,hit}=closest,yaw=Math.atan2(r[2]-r[0],r[3]-r[1]);
-        restore(hit.x+Math.cos(yaw)*r[4]*.22,hit.z-Math.sin(yaw)*r[4]*.22,yaw,hit.y);
-      }else restore(x,z,heading,groundAt(x,z,20,target));
+      if(!roadSpawn(fresh.x,fresh.z,s.carYaw,s.ground)){
+        s.pendingSpawn=true;
+        return;
+      }
     }
 
     if(look.interact){
@@ -156,12 +208,16 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
         if(Math.abs(s.go)>6.5)announce("Slow down to exit the vehicle");
         else {
           const p=target.translation();
-          const offset=spec.width*.52+.7, dx=Math.cos(s.carYaw)*offset,dz=-Math.sin(s.carYaw)*offset;
-          const obstruction=world.castRay(new rapier.Ray(p,{x:dx/offset,y:0,z:dz/offset}),offset,true,rapier.QueryFilterFlags.ONLY_FIXED);
-          const side=obstruction?-1:1;
-          const tx=p.x+dx*side,tz=p.z+dz*side;
-          s.foot.set(tx,groundAt(tx,tz,p.y+1.1,target)+.84,tz);
-          s.walkY=0;
+          const offset=spec.width*.52+.76;
+          const ahead=new T.Vector3(p.x,p.y+.28,p.z);
+          const exit=[1,-1].map(side=>{
+            const tx=p.x+Math.cos(s.carYaw)*offset*side, tz=p.z-Math.sin(s.carYaw)*offset*side;
+            const at=new T.Vector3(tx,groundAt(tx,tz,p.y+.65,target)+.84,tz);
+            const sideEye=new T.Vector3(at.x,ahead.y,at.z);
+            return canStand(at.x,at.z,at.y)&&clearance(ahead,sideEye).distanceToSquared(sideEye)<.003?at:null;
+          }).find(Boolean);
+          if(!exit){announce("No space to open either door");return;}
+          s.foot.copy(exit);s.walkY=0;
           avatar.setTranslation(s.foot,true);
           capsule.current.setEnabled(true);
           s.footYaw=s.carYaw;
@@ -198,7 +254,9 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       if(s.mode==="drone"&&mode==="walk"){
         const ground=groundAt(s.drone.x,s.drone.z,s.drone.y+2,target);
         s.foot.set(s.drone.x,ground+.88,s.drone.z);
-        if(loader.wet(s.foot.x,s.foot.z)&&ground<.10)s.foot.set(x,.88,z);
+        if(!canStand(s.foot.x,s.foot.z,s.foot.y)||(loader.wet(s.foot.x,s.foot.z)&&ground<.10)){
+          useGame.setState({mode:"drone"});announce("Move to a loaded, clear landing area");return;
+        }
         avatar.setTranslation(s.foot,true);
       }
       s.lookYaw=0;s.lookPitch=0;s.mode=mode;
@@ -211,7 +269,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     if(mode==="drive") {
       const [minX,minZ,maxX,maxZ]=city.bounds;
       if(p.x<minX+5||p.x>maxX-5||p.z<minZ+5||p.z>maxZ-5 || p.y<-.8){
-        restore(s.lastSafe.x,s.lastSafe.z,s.carYaw,Math.max(-.14,s.lastSafe.y-.63));
+        if(!restore(s.lastSafe.x,s.lastSafe.z,s.lastYaw,s.lastSafe.y-ride-.045))s.pendingSpawn=true;
         announce("Reached the edge of the playable map");return;
       }
       const fx=Math.sin(s.carYaw),fz=Math.cos(s.carYaw);
@@ -229,12 +287,26 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       look.shift=0;
       s.engine=result.state;s.slip=result.slip;s.driveLoad=result.engineDemand;s.braking=result.braking;
       if(result.changed)useGame.setState({shiftEvent:game.shiftEvent+1});
-      s.carYaw=wrap(s.carYaw+result.turn);
+      if(result.turn){
+        const nextYaw=wrap(s.carYaw+result.turn);
+        const orientation=quat.setFromAxisAngle(liftAxis,nextYaw);
+        const fits=hull.every(({offset},i)=>{
+          const part=new T.Vector3(...offset).applyQuaternion(orientation).add(vec(p));
+          return !world.intersectionWithShape(part,orientation,shapes[i],fixed,undefined,undefined,target,solid);
+        });
+        if(fits)s.carYaw=nextYaw;
+      }
       const forwardX=Math.sin(s.carYaw),forwardZ=Math.cos(s.carYaw);
       const vertical=suspensionVelocity(velocity.y,gap,ride,dt);
-      target.setRotation(quat.setFromAxisAngle(liftAxis,s.carYaw),true);
-      target.setLinvel({x:forwardX*result.speed+forwardZ*result.lateral,y:vertical,z:forwardZ*result.speed-forwardX*result.lateral},true);
-      s.go=result.speed;
+      const orientation=quat.setFromAxisAngle(liftAxis,s.carYaw);
+      target.setRotation(orientation,true);
+      const vx=forwardX*result.speed+forwardZ*result.lateral, vz=forwardZ*result.speed-forwardX*result.lateral;
+      const inRange=loader.canTravel([p.x,p.z],[p.x+vx*.21,p.z+vz*.21],spec.length*.5+.18);
+      if(!inRange&&!s.streamNotice)announce("Waiting for the next road sector");
+      s.streamNotice=!inRange;
+      const fraction=inRange?sweepHull(world,p,orientation,{x:vx*dt,y:0,z:vz*dt},hull,shapes,solid):0;
+      target.setLinvel({x:vx*fraction,y:vertical,z:vz*fraction},true);
+      s.go=result.speed*fraction;
       s.steerAngle=damping(s.steerAngle,steer*(bike?.36:.49),9,dt);
       s.roll=damping(s.roll,result.lean,8,dt);
       const axles=Math.min(3.5,spec.length*.64);
@@ -243,22 +315,24 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       const slope=clamp((rearGround-frontGround)/axles,-.20,.20);
       s.pitch=damping(s.pitch,slope+(result.braking?.046:result.engineDemand*-.031),8,dt);
       s.stepClock+=dt;
-      const impact=impactDamage(s.previousSpeed,forward);
+      const impact=impactDamage(s.previousSpeed,inRange?Math.min(Math.abs(forward),Math.abs(s.go)):forward);
       if(impact>=4&&s.stepClock-s.hitTime>.55&&!result.braking){
         s.hitTime=s.stepClock;
         useGame.setState({condition:Math.max(0,game.condition-impact)});
         if(impact>=10)announce("Vehicle damaged");
       }
-      s.previousSpeed=result.speed;
-      const nextSpeed=result.speed;
+      s.previousSpeed=s.go;
+      const nextSpeed=s.go;
       if(loader.wet(p.x,p.z)&&ground<.18){
         s.waterTime+=dt;
         if(s.waterTime>1.1){
-          restore(s.lastSafe.x,s.lastSafe.z,s.carYaw,Math.max(-.14,s.lastSafe.y-.63));announce("Vehicle recovered from the river");
+          if(!restore(s.lastSafe.x,s.lastSafe.z,s.lastYaw,s.lastSafe.y-ride-.045))s.pendingSpawn=true;announce("Vehicle recovered from the river");
         }
       }else{
         s.waterTime=0;
-        if(Math.abs(nextSpeed)<34 && loader.here(p.x,p.z))s.lastSafe.set(p.x,p.y,p.z);
+        if(Math.abs(nextSpeed)<34&&Math.abs(ride-gap)<.24&&loader.canTravel([p.x,p.z],[p.x,p.z],spec.length*.5+.4)){
+          s.lastSafe.set(p.x,p.y,p.z);s.lastYaw=s.carYaw;
+        }
       }
     }else{
       s.go=0;s.slip=0;s.driveLoad=0;s.braking=false;
@@ -275,7 +349,9 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
         s.walkY=Math.max(-20,s.walkY-19*dt);
         if(hand&&!s.jumped&&controller.computedGrounded())s.walkY=6.1;
         s.jumped=hand;
-        controller.computeColliderMovement(capsule.current,{x:mx*speed*dt,y:s.walkY*dt,z:mz*speed*dt});
+        const next:[number,number]=[s.foot.x+mx*speed*dt,s.foot.z+mz*speed*dt];
+        const clear=Boolean(game.interior)||loader.canTravel([s.foot.x,s.foot.z],next,.32);
+        controller.computeColliderMovement(capsule.current,{x:clear?mx*speed*dt:0,y:s.walkY*dt,z:clear?mz*speed*dt:0});
         const shift=controller.computedMovement();
         s.foot.set(clamp(s.foot.x+shift.x,city.bounds[0]+4,city.bounds[2]-4),s.foot.y+shift.y,clamp(s.foot.z+shift.z,city.bounds[1]+4,city.bounds[3]-4));
         if (!game.interior&&loader.wet(s.foot.x,s.foot.z)&&s.foot.y<.96) {s.foot.set(x,.88,z);announce("Returned to shore");}
@@ -290,8 +366,10 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
         const altitude=Number(hand)-Number(pressed("KeyQ","ControlLeft")||pad.descend);
         const nextX=clamp(s.drone.x+mx*dt*droneSpeed,city.bounds[0]+4,city.bounds[2]-4);
         const nextZ=clamp(s.drone.z+mz*dt*droneSpeed,city.bounds[1]+4,city.bounds[3]-4);
-        const ground=groundAt(nextX,nextZ,250,target);
-        s.drone.set(nextX,clamp(s.drone.y+altitude*dt*droneSpeed*.7,Math.max(3,ground+2.3),185),nextZ);
+        const ground=groundAt(s.drone.x,s.drone.z,s.drone.y,target);
+        const safe=loader.canTravel([s.drone.x,s.drone.z],[nextX,nextZ],.32);
+        const wanted=new T.Vector3(safe?nextX:s.drone.x,clamp(s.drone.y+altitude*dt*droneSpeed*.7,Math.max(3,ground+1.4),185),safe?nextZ:s.drone.z);
+        s.drone.copy(clearance(s.drone,wanted));
       }
     }
   });
@@ -383,20 +461,19 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       focus.addScaledVector(f,mode==="drive"?8.5:mode==="walk"?1.5:11);
       focus.y+=mode==="drive"?1.12:mode==="walk"?.55:-2.0;
     }
-    if((game.camera!=="Cockpit"||game.photo)&&game.ready){
-      const anchor=position.clone();anchor.y+=.67;
-      const offset=desired.clone().sub(anchor), distance=offset.length();
-      offset.normalize();
-      const hit=world.castRay(new rapier.Ray(anchor,offset),distance,true,rapier.QueryFilterFlags.ONLY_FIXED,undefined,undefined,mode==="walk"?avatar:target);
-      if(hit&&hit.timeOfImpact>.3)desired.copy(anchor).addScaledVector(offset,Math.max(.55,hit.timeOfImpact-.26));
-    }
+    const anchor=position.clone();
+    anchor.y+=game.camera==="Cockpit"&&!game.photo?(mode==="drive"?spec.height*.65:.65):mode==="walk"?.72:1.05;
+    if(game.ready)desired.copy(clearance(anchor,desired));
     if(!s.initialized){camera.position.copy(desired);s.focus.copy(focus);s.initialized=true;}
     if(!game.paused||!game.ready||game.photo) {
       const factor=1-Math.exp(-dt*(game.camera==="Cockpit"?18:8));
-      camera.position.lerp(desired,factor);s.focus.lerp(focus,factor);camera.lookAt(s.focus);
+      camera.position.lerp(desired,factor);
+      if(game.ready)camera.position.copy(clearance(anchor,camera.position));
+      s.focus.lerp(focus,factor);
+      if(s.focus.distanceToSquared(camera.position)>.0001)camera.lookAt(s.focus);
     }
 
-    if(clock.elapsedTime-s.lastReport>.12) {
+    if(!s.pendingSpawn&&clock.elapsedTime-s.lastReport>.12) {
       s.lastReport=clock.elapsedTime;
       const velocity=target.linvel();
       const kmh=mode==="drive"?Math.round(Math.hypot(velocity.x,velocity.z)*3.6):mode==="drone"&&pressed("KeyW","KeyA","KeyS","KeyD")?(pressed("ShiftLeft","ShiftRight")?151:83):0;
@@ -413,10 +490,10 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
   });
 
   return <>
-    <RigidBody ref={car} colliders={false} position={[x,.57,z]} enabledRotations={[false,true,false]} mass={1200} angularDamping={8} ccd canSleep={false}>
-      {/* The drivetrain applies tyre grip. Low surface friction keeps Rapier's contact solver from applying it twice. */}
-      <CuboidCollider args={[spec.width*.47,.41,spec.length*.47]} friction={.06}
-        frictionCombineRule={rapier.CoefficientCombineRule.Min} restitution={.08}/>
+    <RigidBody ref={car} colliders={false} position={[x,.57,z]} enabledRotations={[false,true,false]} angularDamping={8} ccd canSleep={false}>
+      {hull.map(({offset,half},i)=><CuboidCollider key={i} args={half} position={offset} friction={.06} contactSkin={.012}
+        frictionCombineRule={rapier.CoefficientCombineRule.Min} restitution={.04}
+        mass={([1350,208,1960,1390,119,310,8300][vehicles.indexOf(spec)]??1200)*(i===0?.83:.17)}/>)}
       <group ref={underbody} position={[0,-ride+.176,0]}>
         <Suspense fallback={<mesh position={[0,.57,0]} castShadow><boxGeometry args={[spec.width,.55,spec.length]}/><meshStandardMaterial color={spec.accent}/></mesh>}>
           <CarModel spec={spec} modelRef={carArt}>{bike&&<Rider riderRef={rider} compact={spec.id==="scooter"}/>}</CarModel>

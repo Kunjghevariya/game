@@ -128,6 +128,9 @@ test("finish a landmark hunt by flying to Dutch Garden and keep the discovery af
   await page.keyboard.press("f");
   await expect(page.getByLabel("Drone altitude",{exact:true})).toBeVisible();
   await page.keyboard.down("Shift");
+  await page.keyboard.down("Space");
+  await expect.poll(async()=>Number(await page.getByLabel("Drone altitude",{exact:true}).textContent())).toBeGreaterThan(42);
+  await page.keyboard.up("Space");
   await page.keyboard.down("a");
   await page.waitForTimeout(1230);
   await page.keyboard.up("a");
