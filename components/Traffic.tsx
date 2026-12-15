@@ -6,22 +6,27 @@ import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as T from "three";
 import type { Chunk, Road } from "@/game/geo";
 import { presets, useGame } from "@/game/store";
+import { canCross, followingSpeed, junctionAspect, leftHandOffset } from "@/game/traffic-rules";
 
-type Lane = {road:Road; from:Node; to:Node; angle:number; length:number; reverse:boolean};
-type Node = {x:number; z:number; y:number; lanes:Lane[]; signal:boolean};
-type Actor = {lane:Lane|null; t:number; speed:number; seed:number; x:number;y:number;z:number;angle:number};
+type Lane = {id:string;road:Road; from:Node; to:Node; angle:number; length:number; reverse:boolean};
+type Node = {id:string;x:number; z:number; y:number; lanes:Lane[]; signal:boolean};
+type Actor = {lane:Lane|null; t:number; speed:number; seed:number; x:number;y:number;z:number;angle:number;braking:boolean;side:number;lastCross:string;stride:number;crossing:{x:number;z:number;toX:number;toZ:number;t:number}|null};
 const carCount=32, walkingCount=16, junctionCount=20;
 const palettes=["#c1bbc8","#d29c88","#b3aebf","#a4aa83","#cfb9af","#9679b8","#677c98","#cbb763"].map(v=>new T.Color(v));
 const colors=["#ff4961","#ffc265","#77dc9f"].map(v=>new T.Color(v));
-const makeActor=(i:number):Actor=>({lane:null,t:0,speed:0,seed:7141+i*17329,x:0,y:0,z:0,angle:0});
+const paintRickshaw=new T.Color("#578556"),paintScooter=new T.Color("#b0976a");
+const glassRickshaw=new T.Color("#c4a956"),glassScooter=new T.Color("#8d9c9a"),glassCar=new T.Color("#56626b");
+const brakeOn=new T.Color("#ff4b3c"),brakeOff=new T.Color("#ab3e3b");
+const makeActor=(i:number):Actor=>({lane:null,t:0,speed:0,seed:7141+i*17329,x:0,y:0,z:0,angle:0,braking:false,side:1,lastCross:"",stride:0,crossing:null});
 const random=(a:Actor)=>{a.seed=(Math.imul(a.seed,1664525)+1013904223)>>>0;return a.seed/4294967296;};
 
 function graph(chunks:Chunk[]) {
   const nodes=new Map<string,Node>(), lanes:Lane[]=[];
+  const index=new Map<string,Lane>();
   function node(x:number,z:number,y:number){
     const id=`${Math.round(x*.72)},${Math.round(z*.72)},${Math.round(y*.45)}`;
     let n=nodes.get(id);
-    if(!n){n={x,z,y,lanes:[],signal:false};nodes.set(id,n);}
+    if(!n){n={id,x,z,y,lanes:[],signal:false};nodes.set(id,n);}
     return n;
   }
   for(const chunk of chunks)for(const road of chunk.r){
@@ -31,8 +36,9 @@ function graph(chunks:Chunk[]) {
     if(length<1.1)continue;
     function lane(from:Node,to:Node,reverse:boolean){
       if(from.lanes.some(l=>l.to===to))return;
-      const l={road,from,to,length,reverse,angle:Math.atan2(to.x-from.x,to.z-from.z)};
-      from.lanes.push(l);lanes.push(l);
+      const id=from.id+">"+to.id;
+      const l={id,road,from,to,length,reverse,angle:Math.atan2(to.x-from.x,to.z-from.z)};
+      from.lanes.push(l);lanes.push(l);index.set(id,l);
     }
     lane(a,b,false);if(!road[8])lane(b,a,true);
   }
@@ -40,12 +46,10 @@ function graph(chunks:Chunk[]) {
     node.signal=node.y<.28&&node.lanes.length>=3&&node.lanes.filter(lane=>lane.road[7]>=2).length>=2;
     return node.signal;
   });
-  return {lanes,junctions};
+  return {lanes,junctions,index};
 }
 function stateAt(j:Node,yaw:number,t:number){
-  if(!j.signal)return 2;
-  const stage=(t+Math.abs(Math.floor(j.x+j.z))%23+(Math.abs(Math.sin(yaw))>.71?0:12))%24;
-  return stage<9?2:stage<10.7?1:0;
+  return j.signal?junctionAspect(j.x,j.z,yaw,t):"green";
 }
 function place(a:Actor,offset:number) {
   const l=a.lane!;
@@ -62,13 +66,14 @@ function advance(a:Actor,delta:number,person:boolean){
     const straight=options.filter(next=>Math.cos(next.angle-l.angle)>.68);
     const choices=straight.length&&random(a)<.66?straight:options;
     a.lane=choices[Math.floor(random(a)*choices.length)]??l.to.lanes.find(next=>next.to===l.from)??null;
-    a.t=0;
+    a.t=Math.max(0,(a.t-1)*l.length/Math.max(1,a.lane?.length??1));
   }
-  if(a.lane)place(a,person?a.lane.road[4]*.5+.83:a.lane.road[4]*.23);
+  if(a.lane)place(a,person?(a.lane.road[4]*.5+.83)*a.side:leftHandOffset(a.lane.road[4],Boolean(a.lane.road[8])));
 }
 const dummy=new T.Object3D();
-function draw(m:T.InstancedMesh,i:number,x:number,y:number,z:number,yaw:number,visible=true){
-  dummy.position.set(x,visible?y:-150,z);dummy.rotation.set(0,yaw,0);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);
+const wheelShape=new T.CylinderGeometry(.32,.32,.19,12).rotateZ(Math.PI/2);
+function draw(m:T.InstancedMesh,i:number,x:number,y:number,z:number,yaw:number,visible=true,sx=1,sy=1,sz=1,tilt=0){
+  dummy.position.set(x,visible?y:-150,z);dummy.rotation.set(tilt,yaw,0,"YXZ");dummy.scale.set(sx,sy,sz);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);
 }
 function mesh(ref:RefObject<T.InstancedMesh|null>,count:number,geometry:React.ReactNode,material:React.ReactNode) {
   return <instancedMesh ref={ref} args={[undefined,undefined,count]} frustumCulled={false} count={0}>{geometry}{material}</instancedMesh>;
@@ -80,15 +85,18 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
   const carPool=useRef(Array.from({length:carCount},(_,i)=>makeActor(i))),pedPool=useRef(Array.from({length:walkingCount},(_,i)=>makeActor(i+90)));
   const active=useRef({cars:[] as Lane[],walking:[] as Lane[],junctions:[] as Node[], onRoad:[] as Lane[], refresh:100, sim:0});
   const roadMap=useMemo(()=>graph(chunks),[chunks]);
-  const laneSet=useMemo(()=>new Set(roadMap.lanes),[roadMap]);
+  const limbs=useRef<T.InstancedMesh>(null), tyres=useRef<T.InstancedMesh>(null);
+  const link=(actor:Actor)=>{
+    if(actor.lane)actor.lane=roadMap.index.get(actor.lane.id)??null;
+  };
   const bodies=useRef<(RapierRigidBody|null)[]>([]);
   const shapes=useRef<(RapierCollider|null)[]>([]);
   useEffect(()=>{active.current.refresh=100;},[roadMap]);
 
   useFrame((_,raw)=>{
     const car=cars.current, cabin=glass.current, headlight=front.current, tail=rear.current;
-    const ped=peds.current,head=heads.current,pole=poles.current,bulb=bulbs.current,stripe=stripes.current;
-    if(!car||!cabin||!headlight||!tail||!ped||!head||!pole||!bulb||!stripe)return;
+    const ped=peds.current,head=heads.current,pole=poles.current,bulb=bulbs.current,stripe=stripes.current,legs=limbs.current,wheels=tyres.current;
+    if(!car||!cabin||!headlight||!tail||!ped||!head||!pole||!bulb||!stripe||!legs||!wheels)return;
     const state=useGame.getState();
     if(!state.ready||state.paused)return;
     const [px,pz]=state.point, cfg=presets[state.quality],dt=Math.min(.045,raw), a=active.current;
@@ -107,38 +115,62 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
       a.onRoad.sort((l,r)=>Math.hypot(l.from.x-px,l.from.z-pz)-Math.hypot(r.from.x-px,r.from.z-pz));
       a.junctions=roadMap.junctions.filter(j=>Math.hypot(j.x-px,j.z-pz)<145).slice(0,junctionCount);
     }
+    const reserved=new Map<string,Actor>();
+    for(const actor of carPool.current){
+      const l=actor.lane;
+      if(l&&(1-actor.t)*l.length<6&&l.to.lanes.length>=3){
+        const other=reserved.get(l.to.id);
+        if(!other||((1-actor.t)*l.length<(1-other.t)*other.lane!.length))reserved.set(l.to.id,actor);
+      }
+    }
     for(let i=0;i<carCount;i++){
       const actor=carPool.current[i],body=bodies.current[i],shape=shapes.current[i];
+      link(actor);
       if(i>=cfg.traffic)actor.lane=null;
-      else if(!actor.lane||!laneSet.has(actor.lane)||Math.hypot(actor.x-px,actor.z-pz)>225){
+      else if(!actor.lane||Math.hypot(actor.x-px,actor.z-pz)>225){
         const pick=i<3?a.onRoad[i*2]:undefined;
         actor.lane=pick??a.cars[Math.floor(random(actor)*a.cars.length)]??null;
         actor.t=random(actor)*.71;actor.speed=3+random(actor)*4;
-        if(actor.lane)place(actor,actor.lane.road[4]*.23);
+        if(actor.lane)place(actor,leftHandOffset(actor.lane.road[4],Boolean(actor.lane.road[8])));
       }
       if(actor.lane){
         const l=actor.lane,fx=Math.sin(l.angle),fz=Math.cos(l.angle);
-        let speed=l.road[7]>=3?12.5:l.road[7]>=2?9.5:6.6;
-        if(stateAt(l.to,l.angle,a.sim)!==2)speed=Math.min(speed,Math.max(0,((1-actor.t)*l.length-3.6)*1.5));
-        const avoid=(x:number,z:number,range:number)=>{
+        let speed=(l.road[7]>=3?12.5:l.road[7]>=2?9.5:6.6)*(state.weather==="Monsoon"?.73:1);
+        const remaining=(1-actor.t)*l.length;
+        const aspect=stateAt(l.to,l.angle,a.sim), priority=reserved.get(l.to.id);
+        if(aspect==="red"||aspect==="amber"&&remaining>actor.speed*.7||priority&&priority!==actor&&priority.lane?.from!==l.from){
+          speed=Math.min(speed,Math.max(0,(remaining-3.2)*1.35));
+        }
+        const avoid=(x:number,z:number,range:number,otherSpeed=0)=>{
           const dx=x-actor.x,dz=z-actor.z, ahead=dx*fx+dz*fz;
-          if(ahead>0&&ahead<15&&Math.abs(dx*fz-dz*fx)<range)speed=Math.min(speed,Math.max(0,(ahead-4.8)*1.1));
+          if(ahead>0&&ahead<15&&Math.abs(dx*fz-dz*fx)<range)speed=followingSpeed(speed,ahead,otherSpeed);
         };
         if(state.altitude<5)avoid(px,pz,state.mode==="walk"?1.2:2.1);
-        for(const other of carPool.current)if(other!==actor&&other.lane&&Math.abs(actor.y-other.y)<2)avoid(other.x,other.z,1.6);
+        for(const other of carPool.current)if(other!==actor&&other.lane&&Math.abs(actor.y-other.y)<2)avoid(other.x,other.z,1.6,Math.cos(other.angle-l.angle)>.6?other.speed:0);
         for(const other of pedPool.current)if(other.lane)avoid(other.x,other.z,1.12);
-        actor.speed=T.MathUtils.damp(actor.speed,speed,speed<actor.speed?7.3:2.1,dt);
+        actor.braking=speed<actor.speed-.66||speed<.48;
+        actor.speed=T.MathUtils.damp(actor.speed,speed,actor.braking?5.3:1.65,dt);
         advance(actor,dt,false);
       }
       const {x,y,z,angle,lane}=actor, visible=Boolean(lane), sx=Math.sin(angle),sz=Math.cos(angle);
-      car.setColorAt(i,palettes[i%palettes.length]);
-      draw(car,i,x,y+.47,z,angle,visible);draw(cabin,i,x,y+.91,z,angle,visible);
-      draw(headlight,i,x+sx*1.88,y+.58,z+sz*1.88,angle,visible);draw(tail,i,x-sx*1.88,y+.58,z-sz*1.88,angle,visible);
+      const scooter=i%8===5, rickshaw=i%8===1;
+      const sxBody=scooter?.40:rickshaw?.74:1, syBody=scooter?.58:rickshaw?.87:1, szBody=scooter?.51:rickshaw?.64:1;
+      car.setColorAt(i,rickshaw?paintRickshaw:scooter?paintScooter:palettes[i%palettes.length]);
+      cabin.setColorAt(i,rickshaw?glassRickshaw:scooter?glassScooter:glassCar);
+      tail.setColorAt(i,actor.braking?brakeOn:brakeOff);
+      draw(car,i,x,y+.43,z,angle,visible,sxBody,syBody,szBody);
+      draw(cabin,i,x,y+(rickshaw?1.05:scooter?.84:.88),z,angle,visible,sxBody,rickshaw?1.55:scooter?.71:1,szBody);
+      draw(headlight,i,x+sx*1.88*szBody,y+.55,z+sz*1.88*szBody,angle,visible,sxBody,1,1);
+      draw(tail,i,x-sx*1.88*szBody,y+.55,z-sz*1.88*szBody,angle,visible,sxBody,1,1);
+      for(let j=0;j<4;j++){
+        const fore=(j<2?1:-1)*1.08*szBody, side=(scooter||rickshaw&&j<2?0:j%2===0?1:-1)*.77*sxBody;
+        draw(wheels,i*4+j,x+sx*fore+sz*side,y+(scooter?.23:.31),z+sz*fore-sx*side,angle,visible&&(!scooter||j%2===0)&&(!rickshaw||j!==1),1,scooter?.72:1,scooter?.72:1);
+      }
       if(body&&shape){
         const enabled=visible&&Math.hypot(x-px,z-pz)<95;
         const position={x,y:y+.49,z};
         if(enabled&&!shape.isEnabled())body.setTranslation(position,true);
-        shape.setEnabled(enabled);
+        if(shape.isEnabled()!==enabled)shape.setEnabled(enabled);
         if(enabled){
           body.setNextKinematicTranslation(position);
           body.setNextKinematicRotation({x:0,y:Math.sin(angle*.5),z:0,w:Math.cos(angle*.5)});
@@ -147,35 +179,58 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
     }
     for(let i=0;i<walkingCount;i++){
       const actor=pedPool.current[i];
-      if(i>=cfg.people)actor.lane=null;
-      else if(!actor.lane||!laneSet.has(actor.lane)||Math.hypot(actor.x-px,actor.z-pz)>145){
+      link(actor);
+      if(i>=cfg.people){actor.lane=null;actor.crossing=null;}
+      else if(!actor.lane||Math.hypot(actor.x-px,actor.z-pz)>145){
         actor.lane=a.walking[Math.floor(random(actor)*a.walking.length)]??null;
-        actor.t=random(actor)*.93;actor.speed=.93+random(actor)*.57;
-        if(actor.lane)place(actor,actor.lane.road[4]*.5+.83);
+        actor.t=random(actor)*.93;actor.speed=.93+random(actor)*.57;actor.crossing=null;actor.side=i%2?1:-1;
+        if(actor.lane)place(actor,(actor.lane.road[4]*.5+.83)*actor.side);
       }
-      const stop=actor.lane&&((1-actor.t)*actor.lane.length<1.6&&actor.lane.to.signal&&stateAt(actor.lane.to,actor.lane.angle,a.sim)===2
-        ||carPool.current.some(other=>other.lane&&Math.hypot(actor.x-other.x,actor.z-other.z)<2.7));
-      if(actor.lane&&!stop)advance(actor,dt,true);
-      const {x,y,z,angle}=actor,bounce=stop?0:Math.sin(a.sim*9+i)*.044;
+      const l=actor.lane, j=l?.to;
+      const avoid=(range:number)=>carPool.current.some(other=>other.lane&&Math.hypot(actor.x-other.x,actor.z-other.z)<range);
+      let stop=avoid(2.62);
+      if(l&&j?.signal&&!actor.crossing&&actor.lastCross!==j.id&&i%3===0&&(1-actor.t)*l.length<=4.1){
+        stop=true;
+        if(canCross(stateAt(j,l.angle,a.sim),avoid(6.5))){
+          const width=(l.road[4]+1.66)*actor.side;
+          actor.crossing={x:actor.x,z:actor.z,toX:actor.x-Math.cos(l.angle)*width,toZ:actor.z+Math.sin(l.angle)*width,t:0};
+        }
+      }
+      if(actor.crossing){
+        const c=actor.crossing;
+        c.t=Math.min(1,c.t+1.23*dt/Math.max(1,Math.hypot(c.toX-c.x,c.toZ-c.z)));
+        actor.x=T.MathUtils.lerp(c.x,c.toX,c.t);actor.z=T.MathUtils.lerp(c.z,c.toZ,c.t);
+        actor.angle=Math.atan2(c.toX-c.x,c.toZ-c.z);stop=false;
+        if(c.t===1){actor.crossing=null;actor.lastCross=j?.id??"";actor.side*=-1;}
+      }else if(l&&!stop)advance(actor,dt,true);
+      if(!stop)actor.stride+=dt*8.4;
+      const {x,y,z,angle}=actor,bounce=stop?0:Math.sin(actor.stride*2)*.033;
+      const visible=Boolean(actor.lane);
       ped.setColorAt(i,palettes[(i+3)%palettes.length]);
-      draw(ped,i,x,y+.77+bounce,z,angle,Boolean(actor.lane));
-      draw(head,i,x,y+1.41+bounce,z,angle,Boolean(actor.lane));
+      draw(ped,i,x,y+.89+bounce,z,angle,visible);
+      draw(head,i,x,y+1.40+bounce,z,angle,visible);
+      for(let limb=0;limb<4;limb++){
+        const arm=limb>=2, side=(limb%2===0?-1:1)*(arm?.242:.096), swing=Math.sin(actor.stride)*(limb%2===0?1:-1)*(arm?-.53:.74);
+        const offset=Math.sin(swing)*(arm?-.109:.15), height=arm?.89:.29;
+        legs.setColorAt(i*4+limb,arm?palettes[(i+3)%palettes.length]:palettes[6]);
+        draw(legs,i*4+limb,x+Math.cos(angle)*side+Math.sin(angle)*offset,y+height+bounce,z-Math.sin(angle)*side+Math.cos(angle)*offset,angle,visible,arm?.72:1,arm?.75:1,1,stop?0:swing);
+      }
     }
     a.junctions.forEach((j,i)=>{
       const lane=j.lanes[0], angle=lane.angle, width=lane.road[4]*.57;
       const x=j.x+Math.cos(angle)*width,z=j.z-Math.sin(angle)*width;
       draw(pole,i,x,1.95,z,angle);
       draw(bulb,i,x,4.02,z,angle);
-      bulb.setColorAt(i,colors[stateAt(j,angle,a.sim)]);
+      const aspect=stateAt(j,angle,a.sim);bulb.setColorAt(i,colors[aspect==="green"?2:aspect==="amber"?1:0]);
       for(let bar=0;bar<5;bar++){
         const s=(bar-2)*.99;
         draw(stripe,i*5+bar,j.x+Math.cos(angle)*s-Math.sin(angle)*3.8,.092,j.z-Math.sin(angle)*s-Math.cos(angle)*3.8,angle);
       }
     });
     car.count=cabin.count=headlight.count=tail.count=cfg.traffic;
-    ped.count=head.count=cfg.people;
+    ped.count=head.count=cfg.people;legs.count=cfg.people*4;wheels.count=cfg.traffic*4;
     pole.count=bulb.count=a.junctions.length;stripe.count=a.junctions.length*5;
-    for(const item of [car,cabin,headlight,tail,ped,head,pole,bulb,stripe]){
+    for(const item of [car,cabin,headlight,tail,ped,head,pole,bulb,stripe,legs,wheels]){
       item.instanceMatrix.needsUpdate=true;
       if(item.instanceColor)item.instanceColor.needsUpdate=true;
     }
@@ -188,8 +243,10 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
     {mesh(glass,carCount,<boxGeometry args={[1.31,.36,1.86]}/>,<meshStandardMaterial color="#55546a" metalness={.38} roughness={.46}/>)}
     {mesh(front,carCount,<boxGeometry args={[1.29,.078,.055]}/>,<meshBasicMaterial color="#f2dfb3"/>)}
     {mesh(rear,carCount,<boxGeometry args={[1.29,.076,.055]}/>,<meshBasicMaterial color="#e34d60"/>)}
-    {mesh(peds,walkingCount,<capsuleGeometry args={[.16,.65,3,6]}/>,<meshStandardMaterial roughness={.87}/>)}
+    {mesh(peds,walkingCount,<capsuleGeometry args={[.20,.40,3,6]}/>,<meshStandardMaterial roughness={.87}/>)}
     {mesh(heads,walkingCount,<sphereGeometry args={[.14,8,6]}/>,<meshStandardMaterial color="#ac7e65"/>)}
+    {mesh(limbs,walkingCount*4,<capsuleGeometry args={[.064,.39,3,5]}/>,<meshStandardMaterial roughness={.91}/>)}
+    {mesh(tyres,carCount*4,<primitive object={wheelShape} attach="geometry"/>,<meshStandardMaterial color="#272b2b" roughness={.95}/>)}
     {mesh(poles,junctionCount,<cylinderGeometry args={[.064,.082,3.94,6]}/>,<meshStandardMaterial color="#433b4b"/>)}
     {mesh(bulbs,junctionCount,<boxGeometry args={[.23,.35,.14]}/>,<meshBasicMaterial toneMapped={false}/>)}
     {mesh(stripes,junctionCount*5,<boxGeometry args={[.59,.007,1.86]}/>,<meshStandardMaterial color="#d7ccc6"/>)}

@@ -3,7 +3,8 @@
 import { Howl, Howler } from "howler";
 import { useEffect } from "react";
 import { look } from "./input";
-import { createMission, distance, loadNetwork } from "./navigation";
+import { routeTo } from "./routing-client";
+import { createMission, distance } from "./navigation";
 import { announce, chooseVehicle, useGame, type MissionKind, type Progress } from "./store";
 import type { Landmark } from "./geo";
 
@@ -20,9 +21,8 @@ export async function setDestination(destination:Landmark|null, quiet=false) {
   useGame.setState({destination,route:[]});
   if(!destination)return;
   try {
-    const graph=await loadNetwork();
+    const route=await routeTo(useGame.getState().point,destination.point);
     if(request!==routeRequest)return;
-    const route=graph.route(useGame.getState().point,destination.point);
     useGame.setState({route:route??[]});
     if(!route)announce("No connected road route. Destination marked on the map.");
   }catch{

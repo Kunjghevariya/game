@@ -1,0 +1,19 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { canCross, followingSpeed, junctionAspect, leftHandOffset } from "../game/traffic-rules";
+
+test("left-hand lane offset preserves separation and keeps single carriageways nearer the center",()=>{
+  assert.ok(leftHandOffset(9,false)>0);
+  assert.ok(leftHandOffset(9,true)<leftHandOffset(9,false));
+  assert.ok(leftHandOffset(9,false)<4.5);
+});
+test("conflicting approaches cannot both be green, and pedestrians yield to vehicles",()=>{
+  for(let t=0;t<28;t+=.1)assert.ok(junctionAspect(0,0,0,t)!=="green"||junctionAspect(0,0,Math.PI/2,t)!=="green");
+  assert.ok(canCross("red",false));
+  for(const [aspect,vehicle] of [["green",false],["amber",false],["red",true]] as const)assert.ok(!canCross(aspect,vehicle));
+});
+test("following speed brakes to a stop behind stationary traffic",()=>{
+  assert.equal(followingSpeed(13,3,0),0);
+  assert.equal(followingSpeed(13,30,0),13);
+  assert.ok(followingSpeed(13,8,6)>followingSpeed(13,8,0));
+});
