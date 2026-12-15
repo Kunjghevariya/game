@@ -16,6 +16,13 @@ function StreetSite({site}:{site:ServiceSite}){
   const fuel=site.kind==="fuel";
   if(site.kind==="pavilion")return null;
   return <group position={[site.point[0],0,site.point[1]]} rotation-y={-.88}>
+    <RigidBody type="fixed" colliders={false}>
+      {[-1,1].map(side=><group key={side}>
+        <CuboidCollider args={[.23,1.77,.26]} position={[side*4.3,1.78,-1.9]}/>
+        <CuboidCollider args={[.415,.73,.36]} position={[side*2.6,.73,-1.1]}/>
+      </group>)}
+      {!fuel&&<CuboidCollider args={[4.45,1.35,.155]} position={[0,1.37,-3.7]}/>}
+    </RigidBody>
     <BuildingPart position={[0,.06,0]} size={[fuel?14:10,.28,7.5]} color="#8e8d77"/>
     {[-1,1].map(side=><group key={side}>
       <BuildingPart position={[side*4.3,1.78,-1.9]} size={[.46,3.55,.52]} color={fuel?"#727e6a":"#62534c"}/>
@@ -34,6 +41,7 @@ function ChaiStand({city}:{city:City}){
   const visible=useGame(s=>Math.hypot(s.point[0]-sx,s.point[1]-sz)<145);
   if(!visible)return null;
   return <group position={[sx,0,sz]} rotation-y={yaw+Math.PI/2}>
+    <RigidBody type="fixed" colliders={false}><CuboidCollider args={[1.17,.54,.635]} position={[0,.57,0]}/></RigidBody>
     <BuildingPart position={[0,.57,0]} size={[2.34,1.08,1.27]} color="#75575a"/>
     <BuildingPart position={[0,1.11,0]} size={[2.53,.13,1.35]} color="#c3a278"/>
     {[-1,1].map(side=><group key={side}>
@@ -53,9 +61,9 @@ function ChaiStand({city}:{city:City}){
 
 export function ServiceScenery({city}:{city:City}){
   const sites=useMemo(()=>serviceSites(city),[city]);
-  const interior=useGame(s=>s.interior);
+  const interior=useGame(s=>s.interior),realLife=useGame(s=>s.realLife);
   return <>
-    <ChaiStand city={city}/>
+    {!realLife&&<ChaiStand city={city}/>}
     {sites.map(site=><StreetSite site={site} key={site.id}/>)}
     {interior&&<group position={[interior.point[0],roomFloor,interior.point[1]]}>
       <pointLight color="#ffddac" position={[0,3.2,0]} intensity={81} distance={12}/>

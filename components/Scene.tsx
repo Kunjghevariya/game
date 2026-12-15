@@ -40,7 +40,7 @@ export default function Scene({city,loader}: {city:City;loader:ChunkLoader}) {
       <Physics gravity={[0,-9.81,0]} timeStep={fixedStep} maxCcdSubsteps={4} numSolverIterations={6} paused={paused} colliders={false}>
         <CityWorld city={city} loader={loader} onSectors={setSectors}/>
         <Player city={city} loader={loader}/>
-        <Traffic chunks={sectors}/>
+        <Traffic chunks={sectors} loader={loader}/>
       </Physics>
     </Suspense>
   </Canvas></SceneBoundary>;

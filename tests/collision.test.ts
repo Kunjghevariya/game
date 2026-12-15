@@ -108,3 +108,16 @@ test("sector gate includes both sides before the outer edge of a bus reaches a b
   assert.deepEqual(sweptSectors([-7,20],[-3,20],4.5,256),["-1_0","0_0"]);
   assert.deepEqual(sweptSectors([-260,-256],[-255,-254],4.5,256),["-2_-2","-2_-1","-1_-2","-1_-1"]);
 });
+
+test("downloaded sector JSON alone does not authorize a vehicle to cross the seam",async()=>{
+  const {ChunkLoader}=await import("../game/chunks");
+  const city=JSON.parse(readFileSync("public/data/city.json","utf8"));
+  const loader=new ChunkLoader(city);
+  const start:[number,number]=[-8,20],end:[number,number]=[-2,20];
+  loader.setPhysical("-1_0",true);
+  assert.equal(loader.canTravel(start,end,4.5),false);
+  loader.setPhysical("0_0",true);
+  assert.equal(loader.canTravel(start,end,4.5),true);
+  loader.setPhysical("0_0",false);
+  assert.equal(loader.canTravel(start,end,4.5),false);
+});

@@ -64,3 +64,14 @@ test("speed breakers have a smooth rise, raised deck and return to the road",()=
   assert.ok(ramps[2][5]>ramps[2][6]);
   assert.deepEqual(speedBreaker([0,0,0,31,7,5.8,5.8,2,0]),[]);
 });
+
+test("Real Life braking has a physically plausible dry stopping distance",()=>{
+  const car=vehicles[0];
+  let engine=drivetrain(),speed=60/3.6, distance=0;
+  for(let i=0;i<240&&speed>.02;i++){
+    const tick=advanceDrive(engine,car,{dt:1/60,forward:speed,lateral:0,throttle:0,brake:1,steer:0,handbrake:false,
+      grip:1,grounded:true,transmission:"Manual",shift:0,condition:100,fuel:100,realistic:true});
+    distance+=speed/60;speed=tick.speed;engine=tick.state;
+  }
+  assert.ok(distance>12&&distance<20,`dry braking took ${distance.toFixed(1)} m`);
+});

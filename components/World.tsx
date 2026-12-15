@@ -10,6 +10,9 @@ import { CollisionGeometry } from "@/game/collision";
 import { speedBreaker } from "@/game/road-detail";
 import { presets, useGame } from "@/game/store";
 import { hdrEnvironments, randomFor as rng, streetArt } from "./WorldArt";
+import { ReconstructedStreets } from "./Reconstruction";
+import { PilotStreets } from "./PilotStreets";
+import type { PilotSurvey } from "@/game/pilot";
 import { LandmarkScenery } from "./Landmarks";
 import { ServiceScenery } from "./ServiceScenery";
 
@@ -115,7 +118,7 @@ const waterMaterial=new T.ShaderMaterial({
     }`,
 });
 
-function buildChunk(data:Chunk,near:boolean) {
+function buildChunk(data:Chunk,near:boolean,realLife:boolean,trees:Point[], metadata:Map<string,PilotSurvey["buildings"][number]>,skip:Set<string>) {
   const street=new Batch(), trims=new Batch(), marks=new Batch(), walls=new Batch(), caps=new Batch(), water=new Batch(), grass=new Batch(), details=new Batch(), signs=new Batch();
   const foliage:Instance[]=[], trunks:Instance[]=[], lamps:Instance[]=[],bulbs:Instance[]=[],towers:Instance[]=[],rails:Instance[]=[];
   const dividers:Road[]=[], bridgeEdges:{road:Road; offset:number}[]=[];
@@ -124,7 +127,8 @@ function buildChunk(data:Chunk,near:boolean) {
     return [Math.min(...xs)-1,Math.min(...zs)-1,Math.max(...xs)+1,Math.max(...zs)+1];
   });
   const treeSpots=new Set<string>();
-  const tree=(x:number,z:number,random:()=>number,small=false)=>{
+  const tree=(x:number,z:number,random:()=>number,small=false,mapped=false)=>{
+    if(!mapped&&trees.some(point=>Math.hypot(x-point[0],z-point[1])<4))return;
     const id=`${Math.round(x/8)}_${Math.round(z/8)}`;
     if(treeSpots.has(id)||buildingBoxes.some(([x0,z0,x1,z1])=>x>=x0&&x<=x1&&z>=z0&&z<=z1)||data.w.some(w=>insidePolygon(x,z,w)))return;
     treeSpots.add(id);
@@ -137,6 +141,8 @@ function buildChunk(data:Chunk,near:boolean) {
       foliage.push({p:[x-.92,h*1.05,z+.55],s:[crown*.56,crown*.60,crown*.58],r:random()*6.28,c:tints[1]});
     }
   };
+
+  for(const [x,z] of trees)tree(x,z,rng(Math.round(x*113+z*39)),false,true);
 
   for(const r of data.r) {
     const [x,z,x1,z1,w,y,y1,rank]=r;
@@ -201,7 +207,11 @@ function buildChunk(data:Chunk,near:boolean) {
     }
   }
   for(const [height,seed,rings] of data.b){
-    const lift=Math.max(2.8,height), tint=palette[seed%palette.length], style=seed%6;
+    const key=`${seed}:${rings[0][0].join(",")}`;
+    if(skip.has(key))continue;
+    const measured=metadata.get(key);
+    const lift=Math.max(2.8,height), style=realLife&&measured?.material==="brick"?4:seed%6;
+    const tint=realLife?palette[seed%palette.length].clone().lerp(concrete,.34):palette[seed%palette.length];
     caps.polygon(rings,lift,color(seed%3===0?"#84818a":"#b5a6a2"));
     for(const ring of rings)for(let i=1;i<ring.length;i++){
       const [x,z]=ring[i-1],[x1,z1]=ring[i],span=Math.hypot(x-x1,z-z1);
@@ -223,7 +233,7 @@ function buildChunk(data:Chunk,near:boolean) {
         const signX=midX+outward.x*.11,signZ=midZ+outward.y*.11;
         details.box(midX+outward.x*.38,band*.56,midZ+outward.y*.38,Math.min(6.1,span-.25),.14,.94,yaw,color(seed%2?"#ba785c":"#4d7774"));
         const w=Math.min(span*.76,4.7),id=seed%4,left:Vertex=[signX-ux*w*.5,band*.68,signZ-uz*w*.5],right:Vertex=[signX+ux*w*.5,band*.68,signZ+uz*w*.5];
-        signs.quad(left,right,[right[0],band*.92,right[2]],[left[0],band*.92,left[2]],white,[[id*.25,0],[(id+1)*.25,0],[(id+1)*.25,1],[id*.25,1]]);
+        if(!realLife)signs.quad(left,right,[right[0],band*.92,right[2]],[left[0],band*.92,left[2]],white,[[id*.25,0],[(id+1)*.25,0],[(id+1)*.25,1],[id*.25,1]]);
         if(lift>7&&style!==1){
           const bx=midX+outward.x*.33,bz=midZ+outward.y*.33;
           for(let y=band+2.74;y<Math.min(lift-.6,band+12);y+=3.15){
@@ -234,7 +244,7 @@ function buildChunk(data:Chunk,near:boolean) {
       }
       if(near && span>3)caps.quad([x,lift,z],[x1,lift,z1],[x1,lift+.32,z1],[x,lift+.32,z],concrete);
     }
-    if(near&&height>7&&seed%3===0){
+    if(near&&!realLife&&height>7&&seed%3===0){
       const [minX,minZ,maxX,maxZ]=[Math.min(...rings[0].map(p=>p[0])),Math.min(...rings[0].map(p=>p[1])),Math.max(...rings[0].map(p=>p[0])),Math.max(...rings[0].map(p=>p[1]))];
       const bx=(minX+maxX)/2,bz=(minZ+maxZ)/2;
       if(insidePolygon(bx,bz,rings))towers.push({p:[bx,lift+.48,bz],s:[1.2+seed%4*.39,.96,1.5+seed%3*.32],r:(seed%4)*Math.PI/2});
@@ -256,11 +266,11 @@ function buildChunk(data:Chunk,near:boolean) {
   return {street:street.geo(),trims:trims.geo(),marks:marks.geo(),walls:walls.geo(),caps:caps.geo(),water:water.geo(),grass:grass.geo(),details:details.geo(),signs:signs.geo(),foliage,trunks,lamps,bulbs,towers,rails,dividers,bridgeEdges};
 }
 
-function SectorCollision({id,data,mesh,loader}:{id:string;data:Chunk;mesh:ReturnType<typeof buildChunk>;loader:ChunkLoader}){
+function SectorCollision({id,data,mesh,loader,skip}:{id:string;data:Chunk;mesh:ReturnType<typeof buildChunk>;loader:ChunkLoader;skip:Set<string>}){
   const {world,rapier}=useRapier();
   useLayoutEffect(()=>{
     const walls=new CollisionGeometry(), surfaces=new CollisionGeometry();
-    for(const building of data.b)walls.building(building);
+    for(const building of data.b)if(!skip.has(`${building[1]}:${building[2][0][0].join(",")}`))walls.building(building);
     for(const r of data.r){
       if((r[5]>.03||r[6]>.03)&&r[7]>=0)surfaces.road(r,r[4]+(r[7]>=2?3:1.6));
       for(const ramp of speedBreaker(r))surfaces.road(ramp,ramp[4],0,0,.17);
@@ -280,12 +290,16 @@ function SectorCollision({id,data,mesh,loader}:{id:string;data:Chunk;mesh:Return
       if(solids){loader.setSolid(solids.handle,false);if(solids.isValid())world.removeCollider(solids,true);}
       if(deck?.isValid())world.removeCollider(deck,true);
     };
-  },[id,data,mesh,loader,world,rapier]);
+  },[id,data,mesh,loader,world,rapier,skip]);
   return null;
 }
 
-const Sector=memo(function Sector({id,data,detail,collision,loader,art,shadows}: {id:string;data:Chunk;detail:boolean;collision:boolean;loader:ChunkLoader;art:ReturnType<typeof streetArt>;shadows:boolean}) {
-  const mesh=useMemo(()=>buildChunk(data,detail),[data,detail]);
+const noTrees:Point[]=[];
+const Sector=memo(function Sector({id,data,detail,collision,loader,art,shadows,realLife,trees,metadata,skip}: {
+  id:string;data:Chunk;detail:boolean;collision:boolean;loader:ChunkLoader;art:ReturnType<typeof streetArt>;
+  shadows:boolean;realLife:boolean;trees:Point[];metadata:Map<string,PilotSurvey["buildings"][number]>;skip:Set<string>
+}) {
+  const mesh=useMemo(()=>buildChunk(data,detail,realLife,trees,metadata,skip),[data,detail,realLife,trees,metadata,skip]);
   useEffect(()=>()=>{for(const value of Object.values(mesh))if(value instanceof T.BufferGeometry)value.dispose();},[mesh]);
   return <>
     <mesh geometry={mesh.grass} material={flatMat} receiveShadow/>
@@ -297,7 +311,7 @@ const Sector=memo(function Sector({id,data,detail,collision,loader,art,shadows}:
     <mesh geometry={mesh.caps} material={flatMat} castShadow={shadows&&detail} receiveShadow/>
     {detail&&mesh.details.attributes.position.count>0&&<mesh geometry={mesh.details} material={flatMat} receiveShadow/>}
     {detail&&mesh.signs.attributes.position.count>0&&<mesh geometry={mesh.signs} material={art.signs}/>}
-    {collision&&<SectorCollision id={id} data={data} mesh={mesh} loader={loader}/>}
+    {collision&&<SectorCollision id={id} data={data} mesh={mesh} loader={loader} skip={skip}/>}
     <Instances items={mesh.foliage} kind="tree" castShadow={shadows} leaves={art.leaves}/>
     <Instances items={mesh.trunks} kind="trunk"/>
     <Instances items={mesh.lamps} kind="lamp"/>
@@ -309,7 +323,20 @@ const Sector=memo(function Sector({id,data,detail,collision,loader,art,shadows}:
 
 export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader;onSectors:(sectors:Chunk[])=>void}) {
   const quality=useGame(s=>s.quality);
-  const route=useGame(s=>s.route);
+  const route=useGame(s=>s.route), pilot=useGame(s=>s.pilot), realLife=useGame(s=>s.realLife);
+  const footprints=useGame(s=>s.captureFootprints);
+  const skip=useMemo(()=>new Set(realLife?Object.values(footprints).flat():[]),[footprints,realLife]);
+  const metadata=useMemo(()=>new Map((pilot?.buildings??[]).map(item=>[item.key,item])),[pilot]);
+  const trees=useMemo(()=>{
+    const bySector=new Map<string,Point[]>();
+    for(const detail of pilot?.details??[]){
+      if(detail.type!=="Point"||detail.tags.natural!=="tree")continue;
+      const cell=chunkAt(...detail.geometry,city.chunkSize);
+      const list=bySector.get(cell)??[];
+      list.push(detail.geometry);bySector.set(cell,list);
+    }
+    return bySector;
+  },[pilot,city.chunkSize]);
   const [cell,setCell]=useState(()=>chunkAt(city.spawn[0],city.spawn[1],city.chunkSize));
   const [sectors,setSectors]=useState<[string,Chunk][]>([]);
   const [art]=useState(streetArt);
@@ -385,7 +412,9 @@ export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader
   return <>
     <mesh geometry={navGeometry} material={routeMaterial}/>
     <StreetLightPool sectors={sectors}/>
-    <LandmarkScenery city={city}/>
+    {!realLife&&<LandmarkScenery city={city}/>}
+    {realLife&&<PilotStreets/>}
+    <ReconstructedStreets loader={loader}/>
     <ServiceScenery city={city}/>
     <RigidBody type="fixed" colliders="cuboid"><mesh position={[0,-.32,0]} receiveShadow>
       <boxGeometry args={[22000,.36,22000]}/><meshStandardMaterial map={ground} roughness={.96}/>
@@ -394,7 +423,7 @@ export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader
       const [x,z]=id.split("_").map(Number);
       const [a,b]=cell.split("_").map(Number);
       const cells=Math.max(Math.abs(a-x),Math.abs(b-z));
-      return <Sector key={id} id={id} data={data} loader={loader} detail={cells<=1 || quality==="Ultra"} collision={cells<=1} art={art} shadows={preset.shadows>0&&cells<=1}/>;
+      return <Sector key={id} id={id} data={data} loader={loader} detail={cells<=1 || quality==="Ultra"} collision={cells<=1} realLife={realLife} trees={trees.get(id)??noTrees} metadata={metadata} skip={skip} art={art} shadows={preset.shadows>0&&cells<=1}/>;
     })}
   </>;
 }
@@ -474,10 +503,10 @@ export function Atmosphere(){
   },[]);
   useEffect(()=>{scene.fog=fog;return()=>{scene.fog=null;scene.environment=null;storm.dispose();for(const map of environments)map.dispose();};},[scene,fog,storm,environments]);
   useFrame(({clock},delta)=>{
-    const {hour,weather,point,paused}=useGame.getState();
+    const {hour,weather,point,paused,realLife}=useGame.getState();
     const altitude=Math.sin(((hour-6)/12)*Math.PI);
     const day=T.MathUtils.smoothstep(altitude,-.19,.26);
-    const golden=Math.max(0,1-Math.abs(altitude-.11)*2.4)*(day>.07?1:0);
+    const golden=Math.max(0,1-Math.abs(altitude-.11)*2.4)*(day>.07?1:0)*(realLife?.62:1);
     const monsoon=weather==="Monsoon", rain=weather==="Rain"||monsoon, haze=weather==="Fog";
     const qualityConf=presets[quality],far=qualityConf.camera+50;
     if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}
@@ -493,7 +522,7 @@ export function Atmosphere(){
     fog.near=haze?23:monsoon?31:rain?48:64;
     fog.far=haze?182:monsoon?212:rain?qualityConf.camera*.76:qualityConf.camera;
     fog.color.set(day>.19?(haze?"#99a9af":rain?"#677f94":golden>.49?"#b79b98":"#a3bec0"):"#132738");
-    gl.toneMappingExposure=day>.18?1.02:.92;
+    gl.toneMappingExposure=day>.18?(realLife?.92:1.02):.92;
     scene.environment=environments[blend>.51?3:day<.18?2:golden>.48?1:0];
     scene.environmentIntensity=day<.18?.55:blend>.50?.79:.83;
     if(sun.current){

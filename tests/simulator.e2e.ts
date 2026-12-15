@@ -292,3 +292,43 @@ test("independent mixer levels persist, mute stays muted, and reset restores def
   await expect(engine).toHaveValue("0.8");
   await expect(traffic).toHaveValue("0.6");
 });
+
+test("Real Life mode has a cockpit and lets players route to a source-backed business",async({page})=>{
+  await boot(page);
+  await page.getByRole("button",{name:"Real Life Mode",exact:true}).click();
+  await expect(page.locator(".mode-tag")).toContainText("Real Life Mode");
+  await expect(page.getByRole("button",{name:"Real Life Mode",exact:true})).toHaveAttribute("aria-pressed","true");
+  await page.keyboard.press("c");
+  await expect(page.getByText("Cinematic camera",{exact:true})).toBeVisible();
+  await page.keyboard.press("c");
+  await expect(page.getByText("Chase camera",{exact:true})).toBeVisible();
+  await page.keyboard.press("m");
+  const map=page.getByRole("dialog",{name:"City map"});
+  await map.getByRole("textbox",{name:"Search locations"}).fill("Anand Hospital - Surat");
+  await map.getByRole("button",{name:/Anand Hospital - Surat hospital/i}).click();
+  await expect(map.locator(".destination-card")).toContainText("Anand Hospital - Surat");
+  const evidence=map.getByLabel("Business source details");
+  await expect(evidence).toContainText("Mapped by OpenStreetMap");
+  await expect(evidence).toContainText("Entrance unconfirmed");
+  await evidence.getByRole("button",{name:"Suggest a correction"}).click();
+  await evidence.getByLabel("Correction note").fill("Survey fixture. Recheck the public-side entrance.");
+  await evidence.getByRole("button",{name:"Save locally"}).click();
+  await expect(evidence.getByRole("status")).toContainText("Correction saved on this device");
+  await expect(evidence.getByRole("button",{name:"Route to suggested point"})).toBeVisible();
+});
+
+test("Real Life preview mounts a nearby licensed GLB fixture",async({page})=>{
+  const files=await import("node:fs/promises");
+  const model=await files.readFile("public/models/sports.glb");
+  await page.route("**/pilot/reconstruction/manifest.json",route=>route.fulfill({json:{schema:1,assets:[{
+    id:"synthetic-integration-fixture",type:"glb",url:"fixture.glb",collision:null,footprints:[],
+    center:[-490,174],transform:{translation:[-490,2,174],yaw:0,scale:1},
+    source:{author:"Surat Open World",license:"owned-with-permission",reference:"Bundled original test vehicle"},
+  }]}}));
+  await page.route("**/pilot/reconstruction/fixture.glb",route=>route.fulfill({body:model,contentType:"model/gltf-binary"}));
+  await boot(page);
+  await page.getByRole("button",{name:"Real Life Mode",exact:true}).click();
+  await expect(page.getByText("1 captured models",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Real Life Mode",exact:true}).click();
+  await expect(page.getByText("1 captured models",{exact:true})).toBeHidden();
+});

@@ -14,6 +14,7 @@ import { look, pressed } from "@/game/input";
 import { advanceDrive, drivetrain, impactDamage, rideHeight, suspensionVelocity } from "@/game/drive";
 import { pad } from "@/game/gamepad";
 import { Rider } from "./Rider";
+import { Cockpit, cockpitEye } from "./Cockpit";
 import { roomFloor, serviceSites } from "@/game/services";
 import { protectRecovery } from "@/game/traffic-rules";
 import { announce, useGame, vehicles, type Vehicle } from "@/game/store";
@@ -72,6 +73,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
   const [x,z,heading]=city.spawn;
   const sites=useMemo(()=>serviceSites(city),[city]);
   const vehicle=useGame(s=>s.vehicle);
+  const cockpit=useGame(s=>s.mode==="drive"&&s.camera==="Cockpit"&&!s.photo);
   const spec=vehicles.find(car=>car.id===vehicle)!;
   const bike=spec.id==="motorcycle"||spec.id==="scooter";
   const ride=rideHeight(spec.wheel);
@@ -283,7 +285,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       const throttle=Math.max(Number(pressed("KeyW","ArrowUp")),pad.throttle), brake=Math.max(Number(pressed("KeyS","ArrowDown")),pad.brake);
       const result=advanceDrive(s.engine,spec,{
         dt,forward,lateral,throttle,brake,steer,handbrake:hand,grip,grounded:gap<ride+.44,
-        transmission:game.transmission,shift:look.shift,condition:game.condition,fuel:game.fuel,
+        transmission:game.transmission,shift:look.shift,condition:game.condition,fuel:game.fuel,realistic:game.realLife,
       });
       look.shift=0;
       s.engine=result.state;s.slip=result.slip;s.driveLoad=result.engineDemand;s.braking=result.braking;
@@ -347,7 +349,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       if(mode==="walk"){
         const controller=controllerRef.current;
         if(!controller)return;
-        const speed=run?6.6:3.2;
+        const speed=game.realLife?(run?3.8:1.48):(run?6.6:3.2);
         s.walkY=Math.max(-20,s.walkY-19*dt);
         if(hand&&!s.jumped&&controller.computedGrounded())s.walkY=6.1;
         s.jumped=hand;
@@ -385,8 +387,8 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     if(!target||!avatar)return;
     const mode=game.mode;
     if(!game.paused || game.photo){
-      s.lookYaw=wrap(s.lookYaw-look.x*.0046);
-      s.lookPitch=clamp(s.lookPitch+look.y*.004,-.83,.60);
+      s.lookYaw=wrap(s.lookYaw-look.x*.0046*game.lookSensitivity);
+      s.lookPitch=clamp(s.lookPitch+look.y*.004*game.lookSensitivity,-.83,.60);
     }
     look.x=look.y=0;
     const position=mode==="drive"?vec(target.translation()):mode==="walk"?s.foot:s.drone;
@@ -432,7 +434,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     }
     const viewSpeed=Math.abs(s.go);
     if(camera instanceof T.PerspectiveCamera){
-      const next=game.camera==="Cinematic"?47:game.camera==="Cockpit"?70:54+Math.min(viewSpeed*.35,12);
+      const next=game.camera==="Cinematic"?47:game.camera==="Cockpit"?(game.realLife?62:70):54+Math.min(viewSpeed*.35,12);
       const fov=damping(camera.fov,next,5,dt);
       if(Math.abs(camera.fov-fov)>.04){camera.fov=fov;camera.updateProjectionMatrix();}
     }
@@ -450,9 +452,13 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       desired.addScaledVector(f,-(6.3+game.focusDepth)).y+=2.65+s.lookPitch*(8+game.focusDepth);
       focus.y+=.71;
     }else if(game.camera==="Cockpit") {
-      const y=mode==="drive"?spec.height*.65:.65;
+      const view=cockpitEye(spec);
+      const y=mode==="drive"?view.y-ride+(s.ground<.02?.176:0):game.realLife?.78:.65;
       desired.y+=y;
-      if(mode==="drive")desired.addScaledVector(f,spec.length*.15);
+      if(mode==="drive"){
+        desired.x+=Math.sin(s.carYaw)*view.z+Math.cos(s.carYaw)*view.x;
+        desired.z+=Math.cos(s.carYaw)*view.z-Math.sin(s.carYaw)*view.x;
+      }
       focus.copy(desired).addScaledVector(f,21).y+=s.lookPitch*13;
     } else if(game.camera==="Cinematic") {
       if(!game.paused)s.orbit+=dt*.32;
@@ -468,7 +474,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       focus.y+=mode==="drive"?1.12:mode==="walk"?.55:-2.0;
     }
     const anchor=position.clone();
-    anchor.y+=game.camera==="Cockpit"&&!game.photo?(mode==="drive"?spec.height*.65:.65):mode==="walk"?.72:1.05;
+    anchor.y+=game.camera==="Cockpit"&&!game.photo?desired.y-position.y:mode==="walk"?.72:1.05;
     if(game.ready)desired.copy(clearance(anchor,desired));
     if(!s.initialized){camera.position.copy(desired);s.focus.copy(focus);s.initialized=true;}
     if(!game.paused||!game.ready||game.photo) {
@@ -517,6 +523,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
         <Suspense fallback={<mesh position={[0,.57,0]} castShadow><boxGeometry args={[spec.width,.55,spec.length]}/><meshStandardMaterial color={spec.accent}/></mesh>}>
           <CarModel spec={spec} modelRef={carArt}>{bike&&<Rider riderRef={rider} compact={spec.id==="scooter"}/>}</CarModel>
         </Suspense>
+        {cockpit&&<Cockpit spec={spec} steering={state}/>}
         <group>
           <object3D ref={lightTarget} position={[0,.1,21]}/>
           <spotLight ref={beam} position={[0,spec.height*.55,spec.length*.51]} intensity={161} distance={55} angle={.37} penumbra={.63} color="#fdf2d4" visible={false}/>

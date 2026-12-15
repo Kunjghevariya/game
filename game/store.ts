@@ -1,5 +1,6 @@
 import { channelDefaults, type ChannelLevels } from "./audio-model";
 import { create } from "zustand";
+import type { PilotSurvey } from "./pilot";
 import type { Landmark, Point } from "./geo";
 import type { Transmission } from "./drive";
 import {freshGarage,freshVehicle,type GarageSave,type ServiceSite} from "./services";
@@ -38,6 +39,7 @@ type Game = {
   mission: ActiveMission | null; progress: Progress; destination: Landmark | null; route: Point[];
   notice: string; garage:GarageSave; interior:ServiceSite|null; nearService:ServiceSite|null;
   photo:boolean; captureVersion:number; focusDepth:number; padConnected:boolean; locale:"en"|"gu"|"hi";
+  realLife:boolean; lookSensitivity:number; pilot:PilotSurvey|null; captureFootprints:Record<string,string[]>;
   weatherOrigin:"simulation"|"open-meteo"; weatherObserved:string|null;
 };
 
@@ -49,7 +51,7 @@ export const useGame = create<Game>(() => ({
   audio: true, volume: .58, channelLevels:{...channelDefaults}, speed: 0, rpm: 0, gear: "N", point: [0,0], yaw: 0, altitude: 0,
   mission: null, progress: { completed: 0, discovered: [] }, destination: null, route: [],
   notice: "", garage:freshGarage(),interior:null,nearService:null,photo:false,captureVersion:0,focusDepth:0,padConnected:false,locale:"en",
-  weatherOrigin:"simulation",weatherObserved:null,
+  weatherOrigin:"simulation",weatherObserved:null,realLife:false,lookSensitivity:1,pilot:null,captureFootprints:{},
 }));
 
 let noticeTimer: ReturnType<typeof setTimeout>;

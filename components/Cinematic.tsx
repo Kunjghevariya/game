@@ -9,7 +9,7 @@ const fragment=`
   varying vec2 screen;
   uniform sampler2D picture, depthBuffer;
   uniform vec2 pixel;
-  uniform float farZ, nearZ, strength, exposure;
+  uniform float farZ, nearZ, strength, glowScale;
   float distanceAt(vec2 uv){
     float depth=texture2D(depthBuffer,uv).x;
     return nearZ*farZ/max(.001,farZ-depth*(farZ-nearZ));
@@ -35,7 +35,7 @@ const fragment=`
     glow+=(highlights(screen+vec2(11.,11.)*pixel)+highlights(screen+vec2(-11.,11.)*pixel)+
       highlights(screen+vec2(11.,-11.)*pixel)+highlights(screen-vec2(11.,11.)*pixel))*.05;
     float edge=clamp(length((screen-.5)*vec2(1.3,.92)),0.,1.);
-    color=color*(1.-ao*strength)*(1.-.14*edge*edge)+glow*.29;
+    color=color*(1.-ao*strength)*(1.-glowScale*.14*edge*edge)+glow*.29*glowScale;
     gl_FragColor=vec4(color,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -52,7 +52,7 @@ export function Cinematic():null{
     const geometry=new T.PlaneGeometry(2,2);
     const shader=new T.ShaderMaterial({uniforms:{
       picture:{value:target.texture},depthBuffer:{value:target.depthTexture},pixel:{value:new T.Vector2()},
-      farZ:{value:600},nearZ:{value:.16},strength:{value:.59},exposure:{value:1},
+      farZ:{value:600},nearZ:{value:.16},strength:{value:.59},glowScale:{value:1},
     },vertexShader:"varying vec2 screen;void main(){screen=uv;gl_Position=vec4(position.xy,0.,1.);}",
     fragmentShader:fragment,depthWrite:false,depthTest:false});
     const output=new T.Scene();output.add(new T.Mesh(geometry,shader));
@@ -70,6 +70,7 @@ export function Cinematic():null{
       shader.uniforms.farZ.value=camera.far;
       shader.uniforms.nearZ.value=camera.near;
       shader.uniforms.strength.value=quality==="Ultra"?.78:.59;
+      shader.uniforms.glowScale.value=useGame.getState().realLife?.38:1;
       gl.setRenderTarget(target);
       gl.render(scene,camera);
       gl.setRenderTarget(null);
