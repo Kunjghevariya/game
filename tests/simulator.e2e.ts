@@ -1,5 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 
+test.beforeEach(async ({page})=>{
+  await page.addInitScript(()=>{
+    const key="surat-settings-v1";
+    const settings=JSON.parse(localStorage.getItem(key)||"{}");
+    if(settings.realLife===undefined)localStorage.setItem(key,JSON.stringify({...settings,realLife:false}));
+  });
+});
+
 async function boot(page:Page) {
   await page.goto("/");
   await expect(page.getByRole("heading",{name:"Explore Surat."})).toBeVisible();

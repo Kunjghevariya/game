@@ -2,11 +2,13 @@ import { chromium } from "playwright";
 import { mkdir,readFile,writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { performance } from "node:perf_hooks";
+import { tourNetwork,tourPath,followTour } from "./drive-tour.mjs";
 import { followCourse } from "./soak-course.mjs";
 
 const url=process.env.SOAK_URL||"http://localhost:3144";
 const seconds=Number(process.env.SOAK_SECONDS||1800);
 const shuttle=process.env.SOAK_SHUTTLE==="1";
+const tour=process.env.SOAK_TOUR==="1";
 const out=process.env.SOAK_REPORT||"/tmp/surat-real-life-v3/soak.json";
 const roads=JSON.parse(await readFile("public/data/roads.json","utf8"));
 const nodes=new Map();
@@ -137,6 +139,7 @@ try{
   }
   report.traffic=process.env.SOAK_QUIET!=="1";
   async function readState(control=[0,0,0,false]){
+    const [steer,throttle,brake,handbrake]=control;
     return page.evaluate(([steer,throttle,brake,handbrake=false])=>{
       const pad=navigator.getGamepads()[0];pad.axes[0]=-steer;
       Object.assign(pad.buttons[7],{value:throttle,pressed:throttle>.01});
@@ -144,8 +147,18 @@ try{
       Object.assign(pad.buttons[0],{value:Number(handbrake),pressed:handbrake});
       const node=document.querySelector(".place-hud");
       return {x:Number(node.dataset.worldX),z:Number(node.dataset.worldZ),yaw:Number(node.dataset.worldYaw),speed:Number(node.dataset.speed),
-        gear:document.querySelector(".gear")?.textContent,notice:document.querySelector(".notice")?.textContent};
-    },control);
+        y:Number(node.dataset.altitude??0),traffic:(node.dataset.nearbyVehicles??"").split(";").filter(Boolean).map(value=>{
+          const [x,z,y,speed,yaw]=value.split(",").map(Number);return {x,z,y,speed,yaw};
+        }),gear:document.querySelector(".gear")?.textContent,notice:document.querySelector(".notice")?.textContent};
+    },[tour&&steer!==0?Math.sign(steer)*(.19+.81*Math.abs(steer)):steer,throttle,brake,handbrake]);
+  }
+  if(tour){
+    report.tour={completed:[],recoveries:[]};
+    const settingsButton=page.getByRole("button",{name:"Settings",exact:true});
+    await settingsButton.click();
+    const settings=page.getByRole("dialog",{name:"Settings"});
+    if(await settings.getByRole("switch",{name:"Traffic and pedestrians"}).getAttribute("aria-checked")!=="true")throw Error("Tour requires normal traffic and pedestrians");
+    await settings.getByRole("button",{name:"Close dialog"}).click();
   }
   if(process.env.SOAK_BRIDGE==="1"){
     const anchor=shuttle?{x:-1424,z:-389}:{x:-1421,z:-405};
@@ -185,6 +198,23 @@ try{
     report.bridgeStart=[position.x,position.z];
   }
   let p=await readState(),edge=closest(p);
+  const lanes=tour?tourNetwork(roads):[];
+  const goals=[{label:"Gopipura corridor",x:313,z:295},{label:"Salabatpura corridor",x:1580,z:130},
+    {label:"South Surat corridor",x:705,z:1165},{label:"Athwa approach",x:-492,z:879},{label:"Nanpura",x:-503,z:184}];
+  const banned=new Set();
+  const follow={index:0};
+  let destination=0,route=tour?tourPath(lanes,p,goals[0]):null;
+  function alternateGoal(){
+    for(let offset=1;offset<goals.length;offset++){
+      const next=(destination+offset)%goals.length;
+      if(Math.hypot(p.x-goals[next].x,p.z-goals[next].z)<180)continue;
+      const plan=tourPath(lanes,p,goals[next],banned);
+      if(plan){destination=next;return plan;}
+    }
+    return null;
+  }
+  if(tour&&!route)throw Error("The mapped tour could not reach its first destination");
+  if(route)console.log(JSON.stringify({route:route.length,goal:goals[0],end:route.end.id}));
   const course={index:0,reverse:false,legs:0};
   const path=shuttle&&edge?surveyedCourse(p,edge):null;
   if(path)report.course={distance:path.at(-1).d,start:[path[0].x,path[0].z],end:[path.at(-1).x,path.at(-1).z]};
@@ -214,7 +244,7 @@ try{
       await page.screenshot({path:process.env.SOAK_CAPTURE});
     }
     if(cell!==lastSector){console.log(JSON.stringify({entered:cell,at:[Math.round(p.x),Math.round(p.z)]}));lastSector=cell;}
-    if(!path&&now-progressAt>17_000&&now>=resetCooldown){
+    if(!path&&!tour&&now-progressAt>17_000&&now>=resetCooldown){
       if(edge)detours.add(edge.b);
       for(const node of detours)visits.set(node,Math.max(12,visits.get(node)??0));
       console.log(JSON.stringify({recovery:[Math.round(p.x),Math.round(p.z)],yaw:p.yaw,edge}));
@@ -231,7 +261,34 @@ try{
       await page.waitForTimeout(400);
       continue;
     }
-    if(path){
+    if(tour&&route){
+      const turn=followTour(route,p,follow);
+      control=turn.control;
+      if(now-progressAt<5000&&follow.escapeBias&&dist(p,lastProgress)>4)follow.escapeBias*=.91;
+      if(turn.remaining<6&&Math.hypot(p.x-route.end.x,p.z-route.end.z)<13){
+        report.tour.completed.push(goals[destination].label);
+        destination=(destination+1)%goals.length;
+        route=tourPath(lanes,p,goals[destination],banned)??alternateGoal();
+        follow.index=0;follow.passingUntil=0;follow.escapeBias=0;progressAt=now;
+        console.log(JSON.stringify({reached:report.tour.completed.at(-1),at:[p.x,p.z],route:route?.length,goal:goals[destination]}));
+      }else if(now-progressAt>18_000){
+        const obstruction={x:p.x,z:p.z,edge:turn.edge,offset:turn.offset,remaining:turn.remaining,yaw:p.yaw,leader:turn.leader??null,passing:turn.passing,gear:p.gear,nearby:p.traffic};
+        report.recoveries++; report.tour.recoveries.push(obstruction);
+        console.log(JSON.stringify({obstruction}));
+        await readState([0,0,0,true]); await page.waitForTimeout(300);
+        if(process.env.SOAK_CAPTURE&&report.recoveries===1)await page.screenshot({path:process.env.SOAK_CAPTURE});
+        const direction=report.recoveries%3===1?.64:report.recoveries%3===2?-.64:0;
+        await readState([direction,0,.73]); await page.waitForTimeout(2200);
+        await readState([0,0,0,true]); await page.waitForTimeout(260);
+        p=await readState();
+        if(report.recoveries%2===0)banned.add(turn.edge);
+        route=tourPath(lanes,p,goals[destination],banned);
+        if(!route){banned.delete(turn.edge);route=tourPath(lanes,p,goals[destination],banned)??alternateGoal();}
+        follow.index=0;follow.passingUntil=0;follow.escapeBias=direction*2.8;
+        progressAt=performance.now();lastProgress={...p};
+      }
+      if(!route){report.errors.push("No legal route found after replanning the tour");break;}
+    }else if(path){
       const legs=course.legs;
       control=followCourse(path,p,course);
       report.courseLegs=course.legs;
@@ -310,6 +367,7 @@ try{
   report.sectors=[...cells];
   await writeFile(out,JSON.stringify(report,null,2)+"\n");
   if(report.actualSeconds<seconds||report.meters<seconds*.8||report.sectors.length<3||report.errors.length||
-    (path&&(report.movingSeconds<seconds*.70||course.legs<2)))
+    (path&&(report.movingSeconds<seconds*.70||course.legs<2))||
+    (tour&&seconds>=1800&&(report.resets!==0||report.movingSeconds<seconds*.60||cells.size<12||new Set(report.tour.completed).size<3)))
     throw new Error("The lap did not meet the driving, streaming or correctness thresholds. See the report.");
 } finally{await browser.close();}

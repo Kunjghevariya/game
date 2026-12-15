@@ -1,19 +1,20 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { CuboidCollider, RigidBody, useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from "@react-three/rapier";
+import { useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from "@react-three/rapier";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as T from "three";
 import type { ChunkLoader } from "@/game/chunks";
 import type { Chunk, Road } from "@/game/geo";
 import { audioWorld } from "@/game/audio-model";
 import { presets, useGame, vehicles } from "@/game/store";
-import { canCross, followingSpeed, junctionAspect, leftHandOffset, overlapsRecovery } from "@/game/traffic-rules";
+import { canCross, followingSpeed, junctionAspect, leftHandOffset, overlapsRecovery, trafficDiagnostics, trafficVehicleScale } from "@/game/traffic-rules";
 
 type Lane = {id:string;road:Road; from:Node; to:Node; angle:number; length:number; reverse:boolean};
 type Node = {id:string;x:number; z:number; y:number; lanes:Lane[]; signal:boolean};
 type Actor = {lane:Lane|null; t:number; speed:number; seed:number; x:number;y:number;z:number;angle:number;braking:boolean;side:number;lastCross:string;stride:number;crossing:{x:number;z:number;toX:number;toZ:number;t:number}|null;blocked:number};
 const carCount=32, walkingCount=16, junctionCount=20;
+const carScales=Array.from({length:carCount},(_,i)=>trafficVehicleScale(i));
 const quiet={traffic:0,people:0};
 const palettes=["#c1bbc8","#d29c88","#b3aebf","#a4aa83","#cfb9af","#9679b8","#677c98","#cbb763"].map(v=>new T.Color(v));
 const colors=["#ff4961","#ffc265","#77dc9f"].map(v=>new T.Color(v));
@@ -108,15 +109,29 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
   const bodies=useRef<(RapierRigidBody|null)[]>([]);
   const shapes=useRef<(RapierCollider|null)[]>([]);
   useEffect(()=>{active.current.refresh=100;},[roadMap]);
+  useEffect(()=>{
+    bodies.current=carScales.map(()=>world.createRigidBody(rapier.RigidBodyDesc.kinematicPositionBased().setTranslation(0,-150,0)));
+    return ()=>{
+      for(const body of bodies.current)if(body?.isValid())world.removeRigidBody(body);
+      bodies.current=[];
+      shapes.current=[];
+      trafficDiagnostics.nearby="";
+    };
+  },[world,rapier]);
+  function detachCollider(index:number){
+    const collider=shapes.current[index];
+    if(collider?.isValid())world.removeCollider(collider,true);
+    shapes.current[index]=null;
+  }
 
   // A reset can happen inside the same fixed step, before the render callback moves actors away.
   useBeforePhysicsStep(()=>{
     const now=Date.now();
     for(let i=0;i<carCount;i++){
       const shape=shapes.current[i];
-      if(!shape?.isEnabled())continue;
+      if(!shape?.isValid())continue;
       const {x,z}=shape.translation();
-      if(overlapsRecovery(x,z,now))shape.setEnabled(false);
+      if(overlapsRecovery(x,z,now))detachCollider(i);
     }
   });
 
@@ -145,6 +160,7 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
       a.junctions=roadMap.junctions.filter(j=>Math.hypot(j.x-px,j.z-pz)<145).slice(0,junctionCount);
     }
     const reserved=new Map<string,Actor>();
+    const nearby:string[]=[];
     for(const actor of carPool.current){
       const l=actor.lane;
       if(l&&(1-actor.t)*l.length<6&&l.to.lanes.length>=3){
@@ -153,7 +169,7 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
       }
     }
     for(let i=0;i<carCount;i++){
-      const actor=carPool.current[i],body=bodies.current[i],shape=shapes.current[i];
+      const actor=carPool.current[i],body=bodies.current[i];
       link(actor);
       if(actor.lane&&(overlapsRecovery(actor.x,actor.z,now)||actor.blocked>5))actor.lane=null;
       if(i>=cfg.traffic)actor.lane=null;
@@ -178,7 +194,8 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
           const dx=x-actor.x,dz=z-actor.z, ahead=dx*fx+dz*fz;
           if(ahead>0&&ahead<15+buffer&&Math.abs(dx*fz-dz*fx)<range)speed=followingSpeed(speed,ahead-buffer,otherSpeed);
         };
-        if(state.altitude<5)avoid(px,pz,state.mode==="walk"?1.2:2.1,0,playerBuffer);
+        if(state.mode!=="drone"&&Math.abs(state.altitude-actor.y)<2.3)avoid(px,pz,state.mode==="walk"?1.2:2.1,
+          Math.cos(state.yaw-l.angle)>.78?state.speed/3.6:0,playerBuffer);
         for(const other of carPool.current)if(other!==actor&&other.lane&&Math.abs(actor.y-other.y)<2)avoid(other.x,other.z,1.6,Math.cos(other.angle-l.angle)>.6?other.speed:0);
         for(const other of pedPool.current)if(other.lane)avoid(other.x,other.z,1.12);
         actor.braking=speed<actor.speed-.66||speed<.48;
@@ -191,7 +208,7 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
       }
       const {x,y,z,angle,lane}=actor, visible=Boolean(lane), sx=Math.sin(angle),sz=Math.cos(angle);
       const scooter=i%8===5, rickshaw=i%8===1;
-      const sxBody=scooter?.40:rickshaw?.74:1, syBody=scooter?.58:rickshaw?.87:1, szBody=scooter?.51:rickshaw?.64:1;
+      const [sxBody,syBody,szBody]=carScales[i];
       car.setColorAt(i,rickshaw?paintRickshaw:scooter?paintScooter:palettes[i%palettes.length]);
       cabin.setColorAt(i,rickshaw?glassRickshaw:scooter?glassScooter:glassCar);
       tail.setColorAt(i,actor.braking?brakeOn:brakeOff);
@@ -203,17 +220,23 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
         const fore=(j<2?1:-1)*1.08*szBody, side=(scooter||rickshaw&&j<2?0:j%2===0?1:-1)*.77*sxBody;
         draw(wheels,i*4+j,x+sx*fore+sz*side,y+(scooter?.23:.31),z+sz*fore-sx*side,angle,visible&&(!scooter||j%2===0)&&(!rickshaw||j!==1),1,scooter?.72:1,scooter?.72:1);
       }
-      if(body&&shape){
+      if(body){
         const enabled=visible&&Math.hypot(x-px,z-pz)<95&&!overlapsRecovery(x,z,now);
-        const position={x,y:y+.49,z};
-        if(enabled&&!shape.isEnabled())body.setTranslation(position,true);
-        if(shape.isEnabled()!==enabled)shape.setEnabled(enabled);
+        const position={x,y:y+.49*syBody,z};
+        const rotation={x:0,y:Math.sin(angle*.5),z:0,w:Math.cos(angle*.5)};
         if(enabled){
+          if(!shapes.current[i]?.isValid()){
+            body.setTranslation(position,true);
+            body.setRotation(rotation,true);
+            shapes.current[i]=world.createCollider(rapier.ColliderDesc.cuboid(.81*sxBody,.44*syBody,1.84*szBody),body);
+          }
           body.setNextKinematicTranslation(position);
-          body.setNextKinematicRotation({x:0,y:Math.sin(angle*.5),z:0,w:Math.cos(angle*.5)});
-        }
+          body.setNextKinematicRotation(rotation);
+          if(Math.hypot(x-px,z-pz)<32)nearby.push([x.toFixed(1),z.toFixed(1),(y+.49).toFixed(1),actor.speed.toFixed(1),angle.toFixed(3)].join(","));
+        }else if(shapes.current[i])detachCollider(i);
       }
     }
+    trafficDiagnostics.nearby=nearby.join(";");
     for(let i=0;i<walkingCount;i++){
       const actor=pedPool.current[i];
       link(actor);
@@ -295,9 +318,6 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
     }
   });
   return <>
-    {Array.from({length:carCount},(_,i)=><RigidBody key={i} ref={body=>{bodies.current[i]=body;}} type="kinematicPosition" position={[0,-150,0]} colliders={false}>
-      <CuboidCollider ref={shape=>{shapes.current[i]=shape;}} args={[.81,.44,1.84]}/>
-    </RigidBody>)}
     {mesh(cars,carCount,<boxGeometry args={[1.63,.62,3.74]}/>,<meshStandardMaterial metalness={.22} roughness={.55}/>)}
     {mesh(glass,carCount,<boxGeometry args={[1.31,.36,1.86]}/>,<meshStandardMaterial color="#55546a" metalness={.38} roughness={.46}/>)}
     {mesh(front,carCount,<boxGeometry args={[1.29,.078,.055]}/>,<meshBasicMaterial color="#f2dfb3"/>)}

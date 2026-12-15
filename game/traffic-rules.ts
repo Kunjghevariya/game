@@ -25,3 +25,12 @@ export function protectRecovery(x:number,z:number,length:number,now:number){
 export function overlapsRecovery(x:number,z:number,now:number){
   return now<recoveryZone.until&&Math.hypot(x-recoveryZone.x,z-recoveryZone.z)<recoveryZone.radius;
 }
+
+export function trafficVehicleScale(index:number){
+  const shape=index%8===5?[.40,.58,.51]:index%8===1?[.74,.87,.64]:[1,1,1];
+  return shape as [number,number,number];
+}
+
+// Nearby simulated vehicle poses for driving diagnostics. The audio listener
+// independently mixes a smaller subset according to distance and occlusion.
+export const trafficDiagnostics={nearby:""};

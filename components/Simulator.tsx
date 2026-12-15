@@ -14,6 +14,7 @@ import { dataRoot, toLonLat, type City, type Landmark } from "@/game/geo";
 import { act, attachInput, keys, toggleDrone } from "@/game/input";
 import { useLocale } from "@/game/locale";
 import { watchGamepad } from "@/game/gamepad";
+import { trafficDiagnostics } from "@/game/traffic-rules";
 import { nextInstruction } from "@/game/gps-instructions";
 import { rewards } from "@/game/services";
 import { LoadingSurat, PhotoBar, ServicePanel, WeatherSync } from "./Extras";
@@ -24,7 +25,7 @@ import { announce, chooseVehicle, cycleCamera, presets, setPhoto, toggleOverlay,
 const Scene = dynamic(() => import("./Scene"), { ssr: false });
 const CityMap = dynamic(() => import("./CityMap"), { ssr: false });
 import { useGameAudio } from "@/game/audio";
-import { audioChannels, audioWorld, channelDefaults } from "@/game/audio-model";
+import { audioChannels, channelDefaults } from "@/game/audio-model";
 
 import { loadBusinessDirectory, loadPilot, matchingBusinesses, type BusinessDirectory } from "@/game/pilot";
 import { PilotPanel } from "./PilotPanel";
@@ -140,7 +141,7 @@ function PlaceHUD({city,places}:{city?:City;places:Landmark[]}) {
   const next=nextInstruction(route,point);
   const Turn=next?.label==="Turn left"?CornerUpLeft:next?.label==="Turn right"?CornerUpRight:Navigation;
   return <div className="place-hud" data-world-x={point[0]} data-world-z={point[1]} data-world-yaw={yaw} data-speed={speed} data-area={area} data-altitude={useGame.getState().altitude}
-    data-nearby-vehicles={audioWorld.traffic.map(actor=>[actor.x.toFixed(1),actor.z.toFixed(1),actor.y.toFixed(1),Math.hypot(actor.vx,actor.vz).toFixed(1)].join(",")).join(";")}>
+    data-nearby-vehicles={trafficDiagnostics.nearby}>
     <div className="mode-tag"><span className={activeCity?"dot online":"dot"} /> {t(mission?missionName[mission.kind]:realLife?"Real Life Mode":"Free roam")}</div>
     <h2>{t(area)}</h2>
     <div className="place-meta"><MapPin size={13}/> {t("Surat, Gujarat")} <span/> <WeatherIcon size={15}/> {clockLabel(hour)}{weatherSource==="open-meteo"&&<abbr title="Open-Meteo">WX</abbr>}{realLife&&captures>0&&<span className="capture-badge">{captures} {t("captured models")}</span>}</div>
