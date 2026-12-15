@@ -1,0 +1,106 @@
+{
+  "schema": 1,
+  "observedAt": "2026-12-15T19:16:23.884Z",
+  "bounds": [
+    72.774,
+    21.153,
+    72.869,
+    21.232
+  ],
+  "mapillary": {
+    "status": "credential-required",
+    "licence": "CC-BY-SA",
+    "requestedCells": 99,
+    "cells": [],
+    "summary": null
+  },
+  "kartaview": {
+    "status": "sampled",
+    "licence": "CC-BY-SA-4.0",
+    "samples": [
+      {
+        "lat": 21.18975,
+        "lng": 72.81225,
+        "radius": 500,
+        "status": "sampled",
+        "pageCount": 0
+      },
+      {
+        "lat": 21.1882,
+        "lng": 72.8104,
+        "radius": 500,
+        "status": "sampled",
+        "pageCount": 0
+      },
+      {
+        "lat": 21.19172,
+        "lng": 72.8145,
+        "radius": 500,
+        "status": "sampled",
+        "pageCount": 0
+      },
+      {
+        "lat": 21.1983,
+        "lng": 72.80845,
+        "radius": 500,
+        "status": "sampled",
+        "pageCount": 0
+      },
+      {
+        "lat": 21.2053,
+        "lng": 72.8337,
+        "radius": 500,
+        "status": "sampled",
+        "pageCount": 0
+      },
+      {
+        "lat": 21.17438,
+        "lng": 72.8143,
+        "radius": 500,
+        "status": "sampled",
+        "pageCount": 0
+      },
+      {
+        "lat": 21.18225,
+        "lng": 72.79425,
+        "radius": 500,
+        "status": "sampled",
+        "pageCount": 0
+      },
+      {
+        "lat": 21.1619,
+        "lng": 72.78654,
+        "radius": 500,
+        "status": "sampled",
+        "pageCount": 0
+      },
+      {
+        "lat": 21.16915,
+        "lng": 72.8618,
+        "radius": 500,
+        "status": "sampled",
+        "pageCount": 0
+      }
+    ],
+    "positiveControl": {
+      "lat": 40.758,
+      "lng": -73.9855,
+      "radius": 500,
+      "status": "sampled",
+      "pageCount": 36
+    }
+  },
+  "approvedCaptureSets": 0,
+  "surveyedReconstructions": 0,
+  "photoVerifiedFacades": 0,
+  "verifiedStorefronts": 0,
+  "corridor": {
+    "id": "nanpura-957735761",
+    "status": "blocked",
+    "requires": [
+      "Approved overlapping images",
+      "Measured controls",
+      "Independent checkpoints"
+    ]
+  }
+}
