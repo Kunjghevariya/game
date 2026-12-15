@@ -1,0 +1,146 @@
+import { expect, test, type Page } from "@playwright/test";
+
+async function boot(page:Page) {
+  await page.goto("/");
+  await expect(page.getByRole("heading",{name:"Explore Surat."})).toBeVisible();
+  await expect(page.getByText("Free roam",{exact:true})).toBeVisible();
+}
+async function accelerate(page:Page) {
+  await page.keyboard.down("w");
+  await expect.poll(async()=>Number(await page.getByLabel("Speed in kilometres per hour",{exact:true}).textContent())).toBeGreaterThan(12);
+  await page.keyboard.up("w");
+}
+async function brake(page:Page) {
+  await page.keyboard.down("Space");
+  await expect.poll(async()=>Number(await page.getByLabel("Speed in kilometres per hour",{exact:true}).textContent())).toBeLessThan(5);
+  await page.keyboard.up("Space");
+}
+
+test("drive both prototype vehicle classes, switch cameras, walk and take off",async({page})=>{
+  const faults:string[]=[];
+  page.on("pageerror",e=>faults.push(e.message));
+  await boot(page);
+  await expect(page.getByRole("button",{name:"Select Pulse GT, Sports car"})).toHaveAttribute("aria-pressed","true");
+  await accelerate(page);
+  await brake(page);
+  await page.keyboard.press("c");
+  await expect(page.getByText("Cockpit camera",{exact:true})).toBeVisible();
+  await page.keyboard.press("c");
+  await expect(page.getByText("Cinematic camera",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Select Apex 900, Motorcycle"}).click();
+  await expect(page.getByRole("button",{name:"Select Apex 900, Motorcycle"})).toHaveAttribute("aria-pressed","true");
+  await accelerate(page);
+  await brake(page);
+  await page.keyboard.press("e");
+  await expect(page.getByText("ON FOOT",{exact:true})).toBeVisible();
+  await page.keyboard.down("w");
+  await page.waitForTimeout(650);
+  await page.keyboard.up("w");
+  await page.keyboard.press("Space");
+  await page.getByRole("button",{name:"Fly drone (F)"}).click();
+  await expect(page.getByLabel("Drone altitude",{exact:true})).toBeVisible();
+  const altitude=Number(await page.getByLabel("Drone altitude",{exact:true}).textContent());
+  await page.keyboard.down("Space");
+  await expect.poll(async()=>Number(await page.getByLabel("Drone altitude",{exact:true}).textContent())).toBeGreaterThan(altitude+2);
+  await page.keyboard.up("Space");
+  await expect(page.getByRole("button",{name:"Land drone (F)"})).toBeVisible();
+  expect(faults).toEqual([]);
+});
+
+test("load real PMTiles, route from search, and start and stop mission activity",async({page})=>{
+  const faults:string[]=[];
+  page.on("pageerror",e=>faults.push(e.message));
+  const range=page.waitForResponse(response=>response.url().includes("/surat.pmtiles")&&response.status()===206);
+  await boot(page);
+  await range;
+  await page.keyboard.press("m");
+  const dialog=page.getByRole("dialog",{name:"City map"});
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("textbox",{name:"Search locations"}).fill("Surat Castle");
+  await dialog.getByRole("button",{name:/Surat Castle.*Historic Site/i}).first().click();
+  await expect(dialog.locator(".destination-card")).toContainText(/km by road/i);
+  await expect(dialog.locator(".map-pin")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".route-hud")).toContainText("Surat Castle");
+  await page.getByRole("button",{name:/Taxi shift Pick up/}).click();
+  await expect(page.locator(".mode-tag")).toContainText("Taxi shift");
+  await expect(page.locator(".route-hud")).toContainText("Stop 1/2");
+  await expect(page.getByRole("button",{name:"Select Metro S, Sedan"})).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("button",{name:"End active mission"}).click();
+  await expect(page.locator(".mode-tag")).toContainText("Free roam");
+  expect(faults).toEqual([]);
+});
+
+test("pause resumes play and applies weather, time and quality controls",async({page})=>{
+  await boot(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog",{name:"Paused"})).toBeVisible();
+  await page.getByRole("button",{name:"Resume exploration"}).click();
+  await expect(page.getByRole("dialog",{name:"Paused"})).toBeHidden();
+  await page.getByRole("button",{name:"Settings",exact:true}).click();
+  const settings=page.getByRole("dialog",{name:"Settings"});
+  await settings.getByRole("button",{name:"Low",exact:true}).click();
+  await settings.getByRole("button",{name:"Rain",exact:true}).click();
+  await expect(settings.getByRole("button",{name:"Rain",exact:true})).toHaveAttribute("aria-pressed","true");
+  await settings.getByRole("switch",{name:"Day and night cycle"}).click();
+  await expect(settings.getByRole("switch",{name:"Day and night cycle"})).toHaveAttribute("aria-checked","false");
+  await settings.getByRole("slider",{name:/Time of day/i}).fill("21.5");
+  await settings.getByRole("button",{name:"Close dialog"}).click();
+  await expect(page.locator(".place-meta")).toContainText("21:30");
+  await page.reload();
+  await expect(page.getByText("Free roam",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Settings",exact:true}).click();
+  await expect(settings.getByRole("button",{name:"Low",exact:true})).toHaveAttribute("aria-pressed","true");
+});
+
+test.describe("touch viewport",()=>{
+  test.use({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+  test("uses a compact layout, low default graphics and touch vehicle input",async({page})=>{
+    await boot(page);
+    await expect(page.getByRole("button",{name:"Steer left"})).toBeVisible();
+    const throttle=page.getByRole("button",{name:"Accelerate"});
+    await expect(throttle).toBeVisible();
+    const bounds=await throttle.boundingBox();
+    expect(bounds).toBeTruthy();
+    const client=await page.context().newCDPSession(page);
+    const x=bounds!.x+bounds!.width/2,y=bounds!.y+bounds!.height/2;
+    await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y}]});
+    await expect.poll(async()=>Number(await page.getByLabel("Speed in kilometres per hour",{exact:true}).textContent())).toBeGreaterThan(6);
+    await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await page.getByRole("button",{name:"Settings",exact:true}).tap();
+    await expect(page.getByRole("button",{name:"Low",exact:true})).toHaveAttribute("aria-pressed","true");
+    const overflows=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
+    expect(overflows).toBe(false);
+  });
+});
+
+test("finish a landmark hunt by flying to Dutch Garden and keep the discovery after reload",async({page})=>{
+  const nearChunks=new Set<string>();
+  page.on("response",r=>{
+    if(r.ok()&&r.url().includes("/data/chunks/"))nearChunks.add(r.url());
+  });
+  await boot(page);
+  await page.getByRole("button",{name:/Landmark hunt Discover/}).click();
+  await expect(page.locator(".route-hud")).toContainText("Dutch Garden");
+  const initial=nearChunks.size;
+  await page.keyboard.press("f");
+  await expect(page.getByLabel("Drone altitude",{exact:true})).toBeVisible();
+  await page.keyboard.down("Shift");
+  await page.keyboard.down("a");
+  await page.waitForTimeout(1230);
+  await page.keyboard.up("a");
+  await page.keyboard.down("w");
+  await expect(page.locator(".mode-tag")).toContainText("Free roam",{timeout:26_000});
+  await page.keyboard.up("w");
+  await page.keyboard.up("Shift");
+  expect(nearChunks.size).toBeGreaterThan(initial);
+  await expect(page.locator(".notice")).toContainText("Landmark hunt completed");
+  await page.getByRole("button",{name:"Progress",exact:true}).click();
+  await expect(page.getByText("Missions completed")).toBeVisible();
+  await expect(page.locator(".summary-row").filter({hasText:"Missions completed"})).toContainText("1");
+  await page.reload();
+  await expect(page.getByText("Free roam",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Progress",exact:true}).click();
+  await expect(page.locator(".summary-row").filter({hasText:"Landmarks discovered"})).toContainText("1");
+});

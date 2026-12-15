@@ -1,0 +1,178 @@
+import { mkdir,writeFile } from "node:fs/promises";
+import { Document, NodeIO } from "@gltf-transform/core";
+import { EXTMeshoptCompression } from "@gltf-transform/extensions";
+import { MeshoptEncoder, MeshoptDecoder } from "meshoptimizer";
+import { BoxGeometry, BufferGeometry, Float32BufferAttribute, CylinderGeometry, SphereGeometry, Color } from "three";
+
+const models = {
+  sports: {length:4.48,width:1.90,wheel:.36,paint:"#a16afa",style:"sport",height:1.24},
+  suv: {length:4.65,width:1.92,wheel:.40,paint:"#658971",style:"suv",height:1.87},
+  sedan: {length:4.55,width:1.73,wheel:.33,paint:"#9cb6c8",style:"sedan",height:1.47},
+  motorcycle: {length:2.20,width:.78,wheel:.32,paint:"#fa783b",style:"bike",height:1.18},
+  scooter: {length:1.88,width:.70,wheel:.25,paint:"#76bca8",style:"scooter",height:1.10},
+  rickshaw: {length:2.68,width:1.35,wheel:.27,paint:"#e8b845",style:"auto",height:1.76},
+  bus: {length:9.0,width:2.42,wheel:.48,paint:"#6384d6",style:"bus",height:3.02},
+};
+await MeshoptEncoder.ready;
+const io = new NodeIO().registerExtensions([EXTMeshoptCompression]).registerDependencies({
+  "meshopt.encoder": MeshoptEncoder,
+  "meshopt.decoder": MeshoptDecoder,
+});
+await mkdir("public/models",{recursive:true});
+await mkdir("public/audio",{recursive:true});
+
+for (const [id,spec] of Object.entries(models)) {
+  const doc=new Document(), buffer=doc.createBuffer(), scene=doc.createScene(id);
+  doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({method:EXTMeshoptCompression.EncoderMethod.QUANTIZE});
+  const materials={};
+  function material(name, color, metal=0, roughness=.55, emission=0) {
+    const c=new Color(color);
+    const m=doc.createMaterial(name).setBaseColorFactor([c.r,c.g,c.b,1]).setMetallicFactor(metal).setRoughnessFactor(roughness);
+    if(emission)m.setEmissiveFactor([c.r*emission,c.g*emission,c.b*emission]);
+    materials[name]=m;
+  }
+  material("paint",spec.paint,.42,.30);
+  material("highlight",new Color(spec.paint).multiplyScalar(1.2),.32,.29);
+  material("trim","#20202c",.24,.44);
+  material("rubber","#201f27",0,.98);
+  material("alloy","#b2b1bd",.67,.37);
+  material("glass","#3a425e",.46,.30);
+  material("darkglass","#282638",.48,.28);
+  material("tail","#ff263c",.15,.34,.52);
+  material("head","#fff4d5",.05,.3,.5);
+  material("indicator","#ffab46",.05,.3,.47);
+  material("plate","#e3e2df",.03,.75);
+
+  function part(name,geometry,mat="paint",position=[0,0,0],parent=scene) {
+    const attrs=geometry.attributes;
+    const primitive=doc.createPrimitive().setMaterial(materials[mat]);
+    for(const [key,label,type] of [["position","POSITION","VEC3"],["normal","NORMAL","VEC3"]]) {
+      primitive.setAttribute(label,doc.createAccessor().setBuffer(buffer).setType(type).setArray(attrs[key].array));
+    }
+    if(geometry.index)primitive.setIndices(doc.createAccessor().setBuffer(buffer).setType("SCALAR").setArray(geometry.index.array));
+    const node=doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(primitive)).setTranslation(position);
+    parent.addChild(node);
+    geometry.dispose();
+    return node;
+  }
+  function box(name,w,h,d,x,y,z,mat,parent) {
+    return part(name,new BoxGeometry(w,h,d),mat,[x,y,z],parent);
+  }
+  function section(name, rows, mat, parent) {
+    const positions=[], indices=[];
+    for(const [z,half,low,high,shoulder] of rows) {
+      const inset=shoulder??.89;
+      positions.push(-half*.89,low,z,-half,high-(high-low)*.34,z,-half*inset,high,z,half*inset,high,z,half,high-(high-low)*.34,z,half*.89,low,z);
+    }
+    for(let k=0;k<rows.length-1;k++)for(let i=0;i<6;i++) {
+      const a=k*6+i,b=k*6+(i+1)%6,c=a+6,d=b+6;
+      indices.push(a,b,c,b,d,c);
+    }
+    for(let i=1;i<5;i++) {indices.push(0,i+1,i);const b=(rows.length-1)*6;indices.push(b,b+i,b+i+1);}
+    const g=new BufferGeometry();
+    g.setAttribute("position",new Float32BufferAttribute(positions,3));g.setIndex(indices);
+    // The sweep winds clockwise from the front.
+    g.setIndex(indices.map((_,i)=>indices[i%3===1?i+1:i%3===2?i-1:i]));
+    g.computeVertexNormals();
+    return part(name,g,mat,[0,0,0],parent);
+  }
+  function wheel(index,x,z,r,width) {
+    const group=doc.createNode(`wheel-${index}`).setTranslation([x,r,z]);scene.addChild(group);
+    const disk=(name,radius,depth,mat,px=0)=>{
+      const g=new CylinderGeometry(radius,radius,depth,20,1);g.rotateZ(Math.PI/2);
+      return part(name,g,mat,[px,0,0],group);
+    };
+    disk("tyre",r,width,"rubber");
+    disk("rim",r*.67,width+.013,"trim");
+    for (const side of [-1,1]) {
+      disk("hub",r*.22,.026,"alloy",side*(width/2+.018));
+      for(let i=0;i<5;i++) {
+        const a=i*Math.PI*2/5;
+        const n=box("spoke",.024,r*.50,r*.13,side*(width/2+.013),Math.cos(a)*r*.40,Math.sin(a)*r*.40,"alloy",group);
+        n.setRotation([Math.sin(a/2),0,0,Math.cos(a/2)]);
+      }
+    }
+  }
+
+  const {length:l,width:w,height:h,wheel:r,style}=spec;
+  const a=l/2,b=w/2;
+  if(style==="bike"||style==="scooter") {
+    wheel(0,0,a*.72,r,.17);wheel(1,0,-a*.69,r,.19);
+    box("frame",w*.27,.27,l*.69,0,.49,0,"trim");
+    section("fairing",[[-a*.71,w*.18,.54,.78],[-a*.33,w*.29,.42,.89],[a*.28,w*.39,.48,.94],[a*.63,w*.30,.55,.83]],"paint");
+    box("seat",w*.47,.12,l*.35,0,.89,-a*.26,"trim");
+    box("bar",w,.045,.07,0,h-.12,a*.34,"trim");
+    box("fork-left",.045,.63,.055,-.13,.57,a*.69,"alloy");
+    box("fork-right",.045,.63,.055,.13,.57,a*.69,"alloy");
+    box("headlamp",.26,.10,.07,0,.88,a*.62,"head");
+    box("rear lamp",.22,.08,.06,0,.71,-a*.81,"tail");
+    box("exhaust",.10,.10,l*.38,w*.32,.41,-a*.32,"alloy");
+  } else {
+    const bus=style==="bus", suv=style==="suv", auto=style==="auto", sport=style==="sport";
+    const sill=bus?.38:Math.max(.17,r*.60), deck=bus?1.02:suv?.99:auto?.65:sport?.68:.81;
+    const bodyName=bus?"Coachwork":"Lower body";
+    const track=b*(bus?.76:.84), axle=l*(bus?.32:.33);
+    if(auto)wheel(0,0,axle,r,.22);
+    else {wheel(0,-track,axle,r,bus?.32:.25);wheel(1,track,axle,r,bus?.32:.25);}
+    wheel(2,-track,-axle,r,bus?.32:.25);wheel(3,track,-axle,r,bus?.32:.25);
+    section(bodyName,[[-a,b*.84,sill,deck*.93],[-a*.86,b,sill,deck],[-a*.54,b,sill,deck*.94],[a*.55,b,sill,deck*.93],[a*.86,b*.98,sill,deck*.87],[a,b*.76,sill,deck*.76]],"paint");
+    if(bus||auto) {
+      section("Upper coach", [[-a,b*.95,deck-.05,h-.21],[-a*.87,b*.99,deck,h],[a*.83,b*.99,deck,h],[a,b*.88,deck-.05,h-.18]],bus?"paint":"trim");
+      const panes=bus?7:2;
+      for(const s of [-1,1])for(let i=0;i<panes;i++) {
+        const z=-a*.74+(i+.5)*(a*1.48/panes);
+        box("side window",.028,bus?.72:.47,a*1.24/panes,s*b*.995,deck+(h-deck)*.61,z,"glass");
+      }
+      box("screen",w*.75,bus?.83:.50,.027,0,deck+(h-deck)*.55,a*.991,"glass");
+      if(bus)box("destination",w*.65,.18,.035,0,h-.24,a*.981,"trim");
+    } else {
+      const rear=sport?-.68:suv?-.79:-.73, front=sport?.59:suv?.65:.64;
+      section("Canopy glass",[[a*rear,b*.89,deck*.92,deck*.98],[-a*.36,b*.80,deck*.97,h],[a*.20,b*.80,deck*.96,h*.995],[a*front,b*.88,deck*.93,deck*.99]],"glass");
+      section("Roof", [[-a*.40,b*.64,h-.065,h-.025],[-a*.31,b*.65,h-.06,h+.015],[a*.16,b*.65,h-.06,h+.01],[a*.24,b*.62,h-.055,h-.037]],"paint");
+      for(const side of [-1,1]) {
+        box("rocker",.047,.075,l*.65,b*side,sill+.15,0,"trim");
+        box("mirror",.19,.09,.20,side*b*1.03,deck+.09,a*.43,"trim");
+        box("mirror face",.15,.068,.025,side*b*1.05,deck+.097,a*.334,"glass");
+        box("door grip",.027,.036,.15,side*b,deck*.86,-a*.18,"alloy");
+      }
+      if(sport) {
+        box("spoiler",w*1.01,.066,.23,0,.94,-a*.88,"trim");
+        for(const s of [-1,1])box("wing stay",.065,.22,.10,s*b*.54,.826,-a*.87,"trim");
+        box("rear diffuser",w*.91,.17,.17,0,sill+.055,-a*.956,"trim");
+      }
+    }
+    const tailY=bus?.84:deck*.77, frontY=bus?.75:deck*.66;
+    box("front air inlet",w*.54,.12,.04,0,sill+.16,a*.991,"trim");
+    box("rear registration",w*.24,.12,.036,0,tailY-.15,-a-.01,"plate");
+    for(const side of [-1,1]) {
+      box("headlamp",w*.21,bus?.21:.085,.072,side*b*.60,frontY,a*.99,"head");
+      box("taillight",w*.24,bus?.22:.078,.058,side*b*.59,tailY,-a-.004,"tail");
+      box("turn signal",w*.048,.065,.062,side*b*.86,tailY,-a*.954,"indicator");
+    }
+  }
+  await io.write(`public/models/${id}.glb`,doc);
+}
+
+const rate=22050;
+function sound(name,seconds,fn) {
+  const count=Math.round(rate*seconds);
+  const data=Buffer.alloc(44+count*2);
+  data.write("RIFF");data.writeUInt32LE(data.length-8,4);data.write("WAVEfmt ",8);data.writeUInt32LE(16,16);
+  data.writeUInt16LE(1,20);data.writeUInt16LE(1,22);data.writeUInt32LE(rate,24);
+  data.writeUInt32LE(rate*2,28);data.writeUInt16LE(2,32);data.writeUInt16LE(16,34);
+  data.write("data",36);data.writeUInt32LE(count*2,40);
+  let seed=71;
+  for(let i=0;i<count;i++) {
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    data.writeInt16LE(Math.round(Math.max(-1,Math.min(1,fn(i/rate,seed/2**31-1)))*32767),44+i*2);
+  }
+  return writeFile(`public/audio/${name}.wav`,data);
+}
+const sine=(t,hz)=>Math.sin(t*Math.PI*2*hz);
+await Promise.all([
+  sound("engine",1,(t,n)=>sine(t,48)*.38+sine(t,96)*.15+sine(t,144)*.06+sine(t,192)*.03+n*.024),
+  sound("horn",.66,(t)=>Math.min(t*45,1)*Math.min((.66-t)*15,1)*(sine(t,391)*.38+sine(t,493)*.29+sine(t,782)*.06)),
+  sound("ambience",3,(t,n)=>(n*.055+sine(t,43)*.026+sine(t,71)*.016)*(.74+sine(t,1)*.14)+Math.max(0,sine(t,1))*sine(t,1490)*.01),
+  sound("rain",3,(t,n)=>n*(.24+sine(t,7)*.035)+sine(t,38)*.023),
+]);
+console.log("Wrote seven Meshopt-compressed vehicles and four original audio loops/effects.");

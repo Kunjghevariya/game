@@ -1,0 +1,13 @@
+node_modules/
+.next/
+.gis/
+.env*
+!.env.example
+playwright-report/
+test-results/
+coverage/
+*.tsbuildinfo
+.DS_Store
+.vercel/
+public/workers/
+public/data.next/
