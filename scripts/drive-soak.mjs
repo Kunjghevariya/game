@@ -10,6 +10,7 @@ const url=process.env.SOAK_URL||"http://localhost:3144";
 const seconds=Number(process.env.SOAK_SECONDS||1800);
 const shuttle=process.env.SOAK_SHUTTLE==="1";
 const tour=process.env.SOAK_TOUR==="1";
+const arterial=process.env.SOAK_ARTERIAL==="1";
 const out=process.env.SOAK_REPORT||"/tmp/surat-real-life-v3/soak.json";
 const roads=JSON.parse(await readFile("public/data/roads.json","utf8"));
 const nodes=new Map();
@@ -154,7 +155,7 @@ try{
     },[tour&&steer!==0?Math.sign(steer)*(.19+.81*Math.abs(steer)):steer,throttle,brake,handbrake]);
   }
   if(tour){
-    report.tour={completed:[],recoveries:[]};
+    report.tour={completed:[],recoveries:[],layout:arterial?"arterial":"mixed streets"};
     const settingsButton=page.getByRole("button",{name:"Settings",exact:true});
     await settingsButton.click();
     const settings=page.getByRole("dialog",{name:"Settings"});
@@ -202,17 +203,33 @@ try{
   const lanes=tour?tourNetwork(roads):[];
   const clearance=tour?tourClearance(JSON.parse(readFileSync("public/data/city.json","utf8")),
     cell=>JSON.parse(readFileSync(`public/data/chunks/${cell}.json`,"utf8"))):undefined;
-  const goals=[{label:"Gopipura corridor",x:313,z:295},{label:"Salabatpura corridor",x:1580,z:130},
+  const goals=arterial?[{label:"West-bank bridge approach",x:-1070,z:-550},{label:"North Tapi corridor",x:-500,z:-950},
+    {label:"North-west Surat corridor",x:-880,z:-1200},{label:"Adajan north corridor",x:-1880,z:-1100},{label:"Nanpura approach",x:-20,z:120}]:[{label:"Gopipura corridor",x:313,z:295},{label:"Salabatpura corridor",x:1580,z:130},
     {label:"South Surat corridor",x:705,z:1165},{label:"Athwa approach",x:-492,z:879},{label:"Nanpura",x:-503,z:184}];
-  const banned=new Set();
+  // This separate test route bypasses the overlapping inferred ramp around
+  // 21.194 N, 72.799 E; it does not subtract roads from the playable city.
+  const banned=new Set(arterial?[50379,51118,50380]:[]);
   const follow={index:0};
-  let destination=0,route=tour?tourPath(lanes,p,goals[0],undefined,clearance):null;
+  function plan(goal){
+    for(const minimum of arterial?[2,1,0]:[0]){
+      const candidate=tourPath(lanes,p,goal,banned,clearance,minimum);
+      if(candidate)return candidate;
+    }
+    return null;
+  }
+  let destination=0,route=tour?plan(goals[0]):null;
+  let detour=null;
   function alternateGoal(){
     for(let offset=1;offset<goals.length;offset++){
       const next=(destination+offset)%goals.length;
       if(Math.hypot(p.x-goals[next].x,p.z-goals[next].z)<180)continue;
-      const plan=tourPath(lanes,p,goals[next],banned,clearance);
-      if(plan){destination=next;return plan;}
+      const candidate=plan(goals[next]);
+      if(candidate){destination=next;detour=null;return candidate;}
+    }
+    if(arterial)for(const metres of [370,230,145])for(const delta of [0,.65,-.65,1.3,-1.3,2.1,-2.1]){
+      const goal={x:p.x+Math.sin(p.yaw+delta)*metres,z:p.z+Math.cos(p.yaw+delta)*metres};
+      const candidate=plan(goal);
+      if(candidate&&candidate.length>120){detour=goal;return candidate;}
     }
     return null;
   }
@@ -269,11 +286,15 @@ try{
       control=turn.control;
       if(now-progressAt<5000&&follow.escapeBias&&dist(p,lastProgress)>4)follow.escapeBias*=.91;
       if(turn.remaining<6&&Math.hypot(p.x-route.end.x,p.z-route.end.z)<13){
-        report.tour.completed.push(goals[destination].label);
-        destination=(destination+1)%goals.length;
-        route=tourPath(lanes,p,goals[destination],banned,clearance)??alternateGoal();
+        if(!detour){
+          report.tour.completed.push(goals[destination].label);
+          destination=(destination+1)%goals.length;
+        }
+        const reached=detour?"traffic detour":report.tour.completed.at(-1);
+        detour=null;
+        route=plan(goals[destination])??alternateGoal();
         follow.index=0;follow.passingUntil=0;follow.escapeBias=0;progressAt=now;
-        console.log(JSON.stringify({reached:report.tour.completed.at(-1),at:[p.x,p.z],route:route?.length,goal:goals[destination]}));
+        console.log(JSON.stringify({reached,at:[p.x,p.z],route:route?.length,goal:goals[destination]}));
       }else if(now-progressAt>18_000){
         const obstruction={x:p.x,z:p.z,edge:turn.edge,offset:turn.offset,remaining:turn.remaining,yaw:p.yaw,leader:turn.leader??null,passing:turn.passing,gear:p.gear,nearby:p.traffic};
         report.recoveries++; report.tour.recoveries.push(obstruction);
@@ -281,12 +302,12 @@ try{
         await readState([0,0,0,true]); await page.waitForTimeout(300);
         if(process.env.SOAK_CAPTURE&&report.recoveries===1)await page.screenshot({path:process.env.SOAK_CAPTURE});
         const direction=report.recoveries%3===1?.64:report.recoveries%3===2?-.64:0;
-        await readState([direction,0,.73]); await page.waitForTimeout(2200);
+        await readState([arterial?0:direction,0,.73]); await page.waitForTimeout(arterial?3400:2200);
         await readState([0,0,0,true]); await page.waitForTimeout(260);
         p=await readState();
         if(report.recoveries%2===0)banned.add(turn.edge);
-        route=tourPath(lanes,p,goals[destination],banned,clearance);
-        if(!route){banned.delete(turn.edge);route=tourPath(lanes,p,goals[destination],banned,clearance)??alternateGoal();}
+        route=plan(detour??goals[destination]);
+        if(!route){banned.delete(turn.edge);route=alternateGoal()??plan(goals[destination]);}
         follow.index=0;follow.passingUntil=0;follow.escapeBias=direction*2.8;
         progressAt=performance.now();lastProgress={...p};
       }

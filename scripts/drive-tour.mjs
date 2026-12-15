@@ -71,7 +71,7 @@ function closest(lanes,pose){
   return entries.sort((a,b)=>a.score-b.score).slice(0,5);
 }
 
-function routeFrom(first,goal,banned){
+function routeFrom(first,goal,banned,minimumRank){
   const frontier=new Queue(), seen=new Map(), predecessor=new Map();
   seen.set(first.id,0);
   frontier.push({edge:first,cost:0,priority:0});
@@ -86,7 +86,7 @@ function routeFrom(first,goal,banned){
       end=edge;best=cost+left*2.1;
     }
     for(const next of edge.to.out){
-      if(next.to===edge.from||banned.has(next.id))continue;
+      if(next.to===edge.from||banned.has(next.id)||next.road[7]<minimumRank)continue;
       const turn=Math.abs(wrap(next.yaw-edge.yaw));
       if(turn>2.57)continue;
       const weight=next.length*(1+.18*Math.max(0,4-next.road[7])+(next.road[4]<6?.7:0))+(turn>.42?turn*11:0);
@@ -111,21 +111,21 @@ const shift = (lane,point,lateral) => {
 
 function interpolate(a,b,t){return {x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t};}
 
-export function tourPath(lanes,pose,goal,banned=new Set(),clearance){
+export function tourPath(lanes,pose,goal,banned=new Set(),clearance,minimumRank=0){
   const avoided=new Set(banned);
   for(let attempt=0;attempt<8;attempt++){
-    const plan=buildPath(lanes,pose,goal,avoided,clearance);
+    const plan=buildPath(lanes,pose,goal,avoided,clearance,minimumRank);
     if(!plan||!plan.obstruction)return plan;
     avoided.add(plan.obstruction.id);
   }
   return null;
 }
 
-function buildPath(lanes,pose,goal,banned,clearance){
+function buildPath(lanes,pose,goal,banned,clearance,minimumRank){
   const candidates=closest(lanes,pose);
   let start,route;
   for(const choice of candidates){
-    route=routeFrom(choice.lane,goal,banned);
+    route=routeFrom(choice.lane,goal,banned,minimumRank);
     if(route){start=choice;break;}
   }
   if(!start||!route)return null;
@@ -137,12 +137,14 @@ function buildPath(lanes,pose,goal,banned,clearance){
     for(const multiple of [preferred,.10,0,-.10,-.19,.26,-.26]){
       const offset=w*multiple;
       const steps=Math.max(2,Math.ceil((to-from)*edge.length/1.65));
-      let margin=3;
+      let margin=3,headroom=3;
       for(let i=0;i<=steps;i++){
         const t=from+(to-from)*i/steps,point=shift(edge,interpolate(edge.from,edge.to,t),offset);
-        margin=Math.min(margin, clearance(point.x,point.z,edge.from.y+(edge.to.y-edge.from.y)*t));
+        const y=edge.from.y+(edge.to.y-edge.from.y)*t;
+        margin=Math.min(margin,clearance(point.x,point.z,y));
+        headroom=Math.min(headroom,clearance(point.x,point.z,y,true));
       }
-      const score=Math.min(1.2,margin)-Math.abs(multiple-preferred)*.4;
+      const score=Math.min(1.2,margin)*2+clamp(headroom,-1.6,1.2)*.8-Math.abs(multiple-preferred)*.4;
       if(!choice||score>choice.score)choice={offset,score,margin};
     }
     return choice;
@@ -229,10 +231,11 @@ export function tourClearance(city,loadSector){
   const box=ring=>ring.reduce(([left,top,right,bottom],[x,z])=>[Math.min(left,x),Math.min(top,z),Math.max(right,x),Math.max(bottom,z)],
     [Infinity,Infinity,-Infinity,-Infinity]);
   function local(cell){
-    if(!locations.has(cell))return [];
+    if(!locations.has(cell))return {buildings:[],decks:[]};
     if(!sectors.has(cell)){
       const data=loadSector(cell);
-      sectors.set(cell,data.b.map(([height,,rings])=>({height,rings,bounds:box(rings[0])})));
+      sectors.set(cell,{buildings:data.b.map(([height,,rings])=>({height,rings,bounds:box(rings[0])})),
+        decks:data.r.filter(road=>road[7]>=0&&(road[5]>.27||road[6]>.27))});
       if(sectors.size>64)sectors.delete(sectors.keys().next().value);
     }
     return sectors.get(cell);
@@ -247,11 +250,12 @@ export function tourClearance(city,loadSector){
     }
     return {enclosed,margin};
   }
-  return (x,z,y)=>{
+  return (x,z,y,includeDecks=false)=>{
     const reach=3;
     let best=reach;
     for(let col=Math.floor((x-reach)/side);col<=Math.floor((x+reach)/side);col++)for(let row=Math.floor((z-reach)/side);row<=Math.floor((z+reach)/side);row++){
-      for(const item of local(`${col}_${row}`)){
+      const sector=local(`${col}_${row}`);
+      for(const item of sector.buildings){
         const [left,top,right,bottom]=item.bounds;
         if(x<left-reach||x>right+reach||z<top-reach||z>bottom+reach||y>item.height+.3)continue;
         const outer=ringTest(x,z,item.rings[0],reach);
@@ -259,6 +263,15 @@ export function tourClearance(city,loadSector){
         const margin=Math.min(outer.margin,...holes.map(hole=>hole.margin));
         if(outer.enclosed&&!holes.some(hole=>hole.enclosed))return -margin;
         best=Math.min(best,margin);
+      }
+      for(const road of includeDecks?sector.decks:[]){
+        const [x0,z0,x1,z1,width,from,to,rank]=road;
+        // Deck slabs are wider than the centerline road to carry the curbs.
+        const half=(width+(rank>=2?3:1.6))*.5;
+        if(x<Math.min(x0,x1)-half-reach||x>Math.max(x0,x1)+half+reach||z<Math.min(z0,z1)-half-reach||z>Math.max(z0,z1)+half+reach)continue;
+        const hit=project(x,z,{x:x0,z:z0},{x:x1,z:z1});
+        const room=from+(to-from)*hit.t-y;
+        if(room>.27&&room<1.62)best=Math.min(best,hit.distance-half);
       }
     }
     return best;
