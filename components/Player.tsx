@@ -413,7 +413,9 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
 
   return <>
     <RigidBody ref={car} colliders={false} position={[x,.57,z]} enabledRotations={[false,true,false]} mass={1200} angularDamping={8} ccd canSleep={false}>
-      <CuboidCollider args={[spec.width*.47,.41,spec.length*.47]} friction={.29} restitution={.08}/>
+      {/* The drivetrain applies tyre grip. Low surface friction keeps Rapier's contact solver from applying it twice. */}
+      <CuboidCollider args={[spec.width*.47,.41,spec.length*.47]} friction={.06}
+        frictionCombineRule={rapier.CoefficientCombineRule.Min} restitution={.08}/>
       <group ref={underbody} position={[0,-ride+.176,0]}>
         <Suspense fallback={<mesh position={[0,.57,0]} castShadow><boxGeometry args={[spec.width,.55,spec.length]}/><meshStandardMaterial color={spec.accent}/></mesh>}>
           <CarModel spec={spec} modelRef={carArt}>{bike&&<Rider riderRef={rider} compact={spec.id==="scooter"}/>}</CarModel>
