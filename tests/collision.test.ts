@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {before,test} from "node:test";
 import Rapier from "@dimforge/rapier3d-compat";
-import {cameraRadius,CollisionGeometry,collisionEpsilon,fixedStep,sweepHull,sweptSectors,vehicleHull} from "../game/collision";
+import {cameraRadius,CollisionGeometry,collisionEpsilon,fixedStep,nearPlaneRadius,sweepHull,sweptSectors,vehicleHull} from "../game/collision";
 import type {Building,Chunk} from "../game/geo";
 import {rideHeight} from "../game/drive";
 import {vehicles} from "../game/store";
@@ -120,4 +120,9 @@ test("downloaded sector JSON alone does not authorize a vehicle to cross the sea
   assert.equal(loader.canTravel(start,end,4.5),true);
   loader.setPhysical("0_0",false);
   assert.equal(loader.canTravel(start,end,4.5),false);
+});
+
+test("camera clearance grows to cover a wide cockpit near plane",()=>{
+  assert.equal(nearPlaneRadius(.16,54,1.6),cameraRadius);
+  assert.ok(nearPlaneRadius(.16,70,3.5)>.39);
 });

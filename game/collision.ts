@@ -5,6 +5,9 @@ import type { Building, Point, Road } from "./geo";
 export const fixedStep=1/60;
 export const collisionEpsilon=.025;
 export const cameraRadius=.23;
+export function nearPlaneRadius(near:number,fov:number,aspect:number){
+  return Math.max(cameraRadius,near*Math.tan(fov*Math.PI/360)*Math.hypot(1,aspect)+collisionEpsilon);
+}
 
 type XYZ=[number,number,number];
 export type HullPart={offset:XYZ; half:XYZ};

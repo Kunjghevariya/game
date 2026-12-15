@@ -68,11 +68,18 @@ export function Cockpit({spec,steering}:{spec:Vehicle;steering:RefObject<{steerA
   });
   return <group>
     {!bike&&<>
-      <mesh position={[0,eye.y-.33,eye.z+.57]} material={polymer}><boxGeometry args={[spec.width*.92,.19,.66]}/></mesh>
-      {[-1,1].map(sign=><mesh key={sign} rotation-z={sign*.16} position={[sign*spec.width*.45,eye.y+.11,eye.z+.76]} material={polymer}>
-        <boxGeometry args={[.082,.57,.095]}/>
+      <mesh position={[0,eye.y-.34,eye.z+.76]} material={polymer}><boxGeometry args={[spec.width*.94,.23,.46]}/></mesh>
+      <mesh position={[0,eye.y+.47,eye.z+.92]} material={polymer}><boxGeometry args={[spec.width*.94,.091,.15]}/></mesh>
+      {[-1,1].map(sign=><mesh key={sign} rotation-z={sign*.126} position={[sign*spec.width*.455,eye.y+.065,eye.z+.90]} material={polymer}>
+        <boxGeometry args={[.067,.85,.098]}/>
       </mesh>)}
-      <mesh ref={mirror} position={[0,eye.y+.27,eye.z+.73]} rotation-y={Math.PI}>
+      <mesh position={[0,eye.y+.375,eye.z+.817]} rotation-x={-.39} material={rubber}>
+        <boxGeometry args={[.038,.17,.051]}/>
+      </mesh>
+      <mesh position={[0,eye.y+.266,eye.z+.834]} material={rubber}>
+        <boxGeometry args={[.328,.141,.019]}/>
+      </mesh>
+      <mesh ref={mirror} position={[0,eye.y+.266,eye.z+.822]} rotation-y={Math.PI}>
         <planeGeometry args={[.32,.13]}/>
         {rearView?<meshBasicMaterial map={rear.target.texture} side={T.DoubleSide}/>:<meshStandardMaterial color="#9ca9a5" roughness={.22} metalness={.9} side={T.DoubleSide}/>}
       </mesh>
@@ -81,11 +88,11 @@ export function Cockpit({spec,steering}:{spec:Vehicle;steering:RefObject<{steerA
         <mesh position={[-.50,.16,0]} material={rubber}><boxGeometry args={[.29,.038,.018]}/></mesh>
       </group>
     </>}
-    <mesh position={[eye.x,eye.y-.198,eye.z+.54]} rotation-y={Math.PI}>
+    <mesh position={[eye.x,eye.y-(bike?.198:.165),eye.z+.63]} rotation-y={Math.PI}>
       <planeGeometry args={[bike?.24:.37,bike?.09:.125]}/>
       <meshBasicMaterial map={display.texture} side={T.DoubleSide}/>
     </mesh>
-    <group ref={wheel} position={[eye.x,eye.y-(bike?.27:.28),eye.z+.48]}>
+    <group ref={wheel} position={[eye.x,eye.y-(bike?.27:.306),eye.z+(bike?.48:.40)]}>
       {bike?<mesh material={metal}><boxGeometry args={[.63,.043,.041]}/></mesh>:<>
         <mesh material={rubber}><torusGeometry args={[.155,.021,8,32]}/></mesh>
         <mesh material={metal}><boxGeometry args={[.30,.035,.028]}/></mesh>

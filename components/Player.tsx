@@ -8,7 +8,7 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import * as T from "three";
 import type { ChunkLoader } from "@/game/chunks";
 import { audioWorld } from "@/game/audio-model";
-import { cameraRadius, collisionEpsilon, fixedStep, sweepHull, vehicleHull } from "@/game/collision";
+import { cameraRadius, collisionEpsilon, fixedStep, nearPlaneRadius, sweepHull, vehicleHull } from "@/game/collision";
 import { projectOnRoad, type City } from "@/game/geo";
 import { look, pressed } from "@/game/input";
 import { advanceDrive, drivetrain, impactDamage, rideHeight, suspensionVelocity } from "@/game/drive";
@@ -80,6 +80,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
   const hull=useMemo(()=>vehicleHull(spec),[spec]);
   const shapes=useMemo(()=>hull.map(({half})=>new rapier.Cuboid(...half)),[hull,rapier]);
   const eye=useMemo(()=>new rapier.Ball(cameraRadius),[rapier]);
+  const viewportHull=useMemo(()=>new rapier.Ball(cameraRadius),[rapier]);
   const walkingShape=useMemo(()=>new rapier.Capsule(.52,.28),[rapier]);
   const identity=useMemo(()=>({x:0,y:0,z:0,w:1}),[]);
   const fixed=rapier.QueryFilterFlags.ONLY_FIXED;
@@ -475,12 +476,13 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     }
     const anchor=position.clone();
     anchor.y+=game.camera==="Cockpit"&&!game.photo?desired.y-position.y:mode==="walk"?.72:1.05;
-    if(game.ready)desired.copy(clearance(anchor,desired));
+    if(camera instanceof T.PerspectiveCamera)viewportHull.radius=nearPlaneRadius(camera.near,camera.fov,camera.aspect);
+    if(game.ready)desired.copy(clearance(anchor,desired,viewportHull));
     if(!s.initialized){camera.position.copy(desired);s.focus.copy(focus);s.initialized=true;}
     if(!game.paused||!game.ready||game.photo) {
       const factor=1-Math.exp(-dt*(game.camera==="Cockpit"?18:8));
       camera.position.lerp(desired,factor);
-      if(game.ready)camera.position.copy(clearance(anchor,camera.position));
+      if(game.ready)camera.position.copy(clearance(anchor,camera.position,viewportHull));
       s.focus.lerp(focus,factor);
       if(s.focus.distanceToSquared(camera.position)>.0001)camera.lookAt(s.focus);
     }

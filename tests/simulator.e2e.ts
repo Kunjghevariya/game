@@ -332,3 +332,63 @@ test("Real Life preview mounts a nearby licensed GLB fixture",async({page})=>{
   await page.getByRole("button",{name:"Real Life Mode",exact:true}).click();
   await expect(page.getByText("1 captured models",{exact:true})).toBeHidden();
 });
+
+test("the audio graph produces a signal and the master mute silences its output",async({page})=>{
+  await page.addInitScript(()=>{
+    const create=AudioContext.prototype.createDynamicsCompressor;
+    AudioContext.prototype.createDynamicsCompressor=function(){
+      const compressor=create.call(this);
+      const analyser=this.createAnalyser();analyser.fftSize=256;
+      compressor.connect(analyser);
+      Object.assign(window,{suratAudioLevel:()=>{
+        const data=new Float32Array(analyser.fftSize);
+        analyser.getFloatTimeDomainData(data);
+        return Math.sqrt(data.reduce((sum,value)=>sum+value*value,0)/data.length);
+      }});
+      return compressor;
+    };
+  });
+  await boot(page);
+  await page.keyboard.down("w");
+  const level=()=>page.evaluate(()=>Reflect.get(window,"suratAudioLevel")?.()??0) as Promise<number>;
+  await expect.poll(level).toBeGreaterThan(.001);
+  await page.keyboard.up("w");
+  await page.getByRole("button",{name:"Mute audio",exact:true}).click();
+  await expect.poll(level).toBeLessThan(.00015);
+});
+
+for(const format of ["points","tiles","splat"] as const)test(`Real Life streams a local ${format} fixture`,async({page})=>{
+  const extension={points:"ply",tiles:"json",splat:"splat"}[format];
+  await page.route("**/pilot/reconstruction/manifest.json",route=>route.fulfill({json:{schema:1,assets:[{
+    id:`survey-${format}-fixture`,type:format,url:`fixture.${extension}`,collision:null,footprints:[],
+    center:[-492,174],transform:{translation:[-492,1.2,174],yaw:0,scale:1},
+    source:{author:"Surat Open World",license:"owned-with-permission",reference:"Synthetic integration fixture"},
+  }]}}));
+  if(format==="points")await page.route("**/pilot/reconstruction/fixture.ply",route=>route.fulfill({body:[
+    "ply","format ascii 1.0","element vertex 3","property float x","property float y","property float z",
+    "end_header","0 1 0","1 1 0","0 2 0","",
+  ].join("\n"),contentType:"application/octet-stream"}));
+  if(format==="tiles"){
+    const {readFile}=await import("node:fs/promises");
+    const buffer=await readFile("public/models/sports.glb");
+    await page.route("**/pilot/reconstruction/fixture.json",route=>route.fulfill({json:{asset:{version:"1.1"},geometricError:0,root:{
+      content:{uri:"tile.glb"},boundingVolume:{box:[0,0,0,4,0,0,0,4,0,0,0,4]},geometricError:0,refine:"ADD",
+    }}}));
+    await page.route("**/pilot/reconstruction/tile.glb",route=>route.fulfill({body:buffer,contentType:"model/gltf-binary"}));
+  }
+  if(format==="splat"){
+    const splat=Buffer.alloc(32);
+    [0,1,0,.16,.16,.16].forEach((value,i)=>splat.writeFloatLE(value,i*4));
+    Buffer.from([210,190,90,220,255,128,128,128]).copy(splat,24);
+    await page.route("**/pilot/reconstruction/fixture.splat",route=>route.fulfill({body:splat,contentType:"application/octet-stream"}));
+  }
+  await boot(page);
+  if(format==="splat"){
+    await page.getByRole("button",{name:"Settings",exact:true}).click();
+    const settings=page.getByRole("dialog",{name:"Settings"});
+    await settings.getByRole("button",{name:"High",exact:true}).click();
+    await settings.getByRole("button",{name:"Close dialog"}).click();
+  }
+  await page.getByRole("button",{name:"Real Life Mode",exact:true}).click();
+  await expect(page.getByText("1 captured models",{exact:true})).toBeVisible();
+});

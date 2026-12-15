@@ -93,6 +93,7 @@ function MountedCapture({model,loader}:{model:Model;loader:ChunkLoader}){
         const {TilesRenderer}=await import("3d-tiles-renderer");
         if(cancelled)return;
         const renderer=new TilesRenderer(url);
+        renderer.manager.addHandler(/\.gl(?:b|tf)$/i,new GLTFLoader(renderer.manager).setMeshoptDecoder(MeshoptDecoder));
         renderer.setCamera(camera);renderer.errorTarget=12;
         renderer.lruCache.maxSize=52;renderer.lruCache.maxBytesSize=85*1024*1024;
         renderer.addEventListener("load-model",loaded);
