@@ -117,27 +117,47 @@ test.describe("touch viewport",()=>{
 });
 
 test("finish a landmark hunt by flying to Dutch Garden and keep the discovery after reload",async({page})=>{
+  test.setTimeout(110_000);
   const nearChunks=new Set<string>();
   page.on("response",r=>{
     if(r.ok()&&r.url().includes("/data/chunks/"))nearChunks.add(r.url());
+  });
+  await page.addInitScript(()=>{
+    const pad={id:"Landmark route test",index:0,mapping:"standard",connected:true,axes:[0,0,0,0],timestamp:0,
+      buttons:Array.from({length:17},()=>({value:0,pressed:false,touched:false}))};
+    Object.defineProperty(navigator,"getGamepads",{value:()=>[pad]});
   });
   await boot(page);
   await page.getByRole("button",{name:/Landmark hunt Discover/}).click();
   await expect(page.locator(".route-hud")).toContainText("Dutch Garden");
   const initial=nearChunks.size;
   await page.keyboard.press("f");
-  await expect(page.getByLabel("Drone altitude",{exact:true})).toBeVisible();
+  const altitude=page.getByLabel("Drone altitude",{exact:true});
+  await expect(altitude).toBeVisible();
   await page.keyboard.down("Shift");
   await page.keyboard.down("Space");
-  await expect.poll(async()=>Number(await page.getByLabel("Drone altitude",{exact:true}).textContent())).toBeGreaterThan(42);
+  await expect.poll(async()=>Number(await altitude.textContent()),{timeout:25_000}).toBeGreaterThan(64);
   await page.keyboard.up("Space");
-  await page.keyboard.down("a");
-  await page.waitForTimeout(1230);
-  await page.keyboard.up("a");
-  await page.keyboard.down("w");
-  await expect(page.locator(".mode-tag")).toContainText("Free roam",{timeout:26_000});
-  await page.keyboard.up("w");
+  const platform=await page.evaluate(async()=>{
+    const city=await fetch("/data/city.json").then(response=>response.json());
+    const garden=city.landmarks.find((item:{name:string})=>item.name.toLowerCase()==="dutch garden");
+    return garden.point as [number,number];
+  });
+  await page.waitForFunction(([targetX,targetZ])=>{
+    const node=document.querySelector<HTMLElement>(".place-hud")!;
+    const {worldX,worldZ,worldYaw}=node.dataset;
+    const dx=targetX-Number(worldX),dz=targetZ-Number(worldZ),yaw=Number(worldYaw),distance=Math.hypot(dx,dz);
+    const axes=navigator.getGamepads()[0]!.axes as number[];
+    if(distance<23){axes[0]=0;axes[1]=0;return true;}
+    const axis=(value:number)=>Math.abs(value)<.001?0:-Math.sign(value)*(.19+.81*Math.abs(value));
+    axes[0]=axis((dx*Math.cos(yaw)-dz*Math.sin(yaw))/distance);
+    axes[1]=axis((dx*Math.sin(yaw)+dz*Math.cos(yaw))/distance);
+    return false;
+  },platform,{polling:"raf",timeout:52_000});
   await page.keyboard.up("Shift");
+  await page.keyboard.down("q");
+  await expect(page.locator(".mode-tag")).toContainText("Free roam",{timeout:20_000});
+  await page.keyboard.up("q");
   expect(nearChunks.size).toBeGreaterThan(initial);
   await expect(page.locator(".notice")).toContainText("Landmark hunt completed");
   await page.getByRole("button",{name:"Progress",exact:true}).click();
