@@ -126,3 +126,16 @@ test("camera clearance grows to cover a wide cockpit near plane",()=>{
   assert.equal(nearPlaneRadius(.16,54,1.6),cameraRadius);
   assert.ok(nearPlaneRadius(.16,70,3.5)>.39);
 });
+
+test("guardrails leave the adjoining carriageway and lower underpass clear",async()=>{
+  const {exposedBridgeEdge,overheadRoadAt}=await import("../game/road-detail");
+  const carriageway:[number,number,number,number,number,number,number,number,number]=[0,0,0,28,17,5.8,5.8,5,1];
+  const opposite:typeof carriageway=[9.4,28,9.4,0,17,5.8,5.8,5,1];
+  const lower:typeof carriageway=[9.4,28,9.4,0,17,0,0,2,0];
+  const network=[carriageway,opposite,lower];
+  assert.equal(exposedBridgeEdge(carriageway,10,network).length,0);
+  assert.deepEqual(exposedBridgeEdge(carriageway,-10,network),[carriageway]);
+  assert.deepEqual(exposedBridgeEdge(carriageway,10,[carriageway,lower]),[carriageway]);
+  assert.equal(overheadRoadAt(6,12,0,network),5.8);
+  assert.equal(overheadRoadAt(10,12,5.8,network),Infinity);
+});

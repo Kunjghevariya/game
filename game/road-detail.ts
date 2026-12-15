@@ -1,4 +1,4 @@
-import type { Road } from "./geo";
+import { projectOnRoad, type Road } from "./geo";
 
 export function speedBreaker(road:Road):Road[]{
   const [x,z,xx,zz,width,y,yy,rank,oneway]=road;
@@ -11,4 +11,50 @@ export function speedBreaker(road:Road):Road[]{
       y+(yy-y)*t+height,y+(yy-y)*end+nextHeight,rank,oneway,
     ];
   });
+}
+
+
+export function roadSlice(road:Road,from:number,to:number):Road {
+  const [x,z,xx,zz,width,y,yy,rank,direction]=road;
+  return [x+(xx-x)*from,z+(zz-z)*from,x+(xx-x)*to,z+(zz-z)*to,width,
+    y+(yy-y)*from,y+(yy-y)*to,rank,direction];
+}
+
+export function sameLevelRoadAt(x:number,z:number,y:number,roads:Road[],exclude:Road){
+  return roads.some(road=>{
+    if(road===exclude||road[7]<0)return false;
+    if(y<Math.min(road[5],road[6])-.58||y>Math.max(road[5],road[6])+.58)return false;
+    const hit=projectOnRoad(x,z,road);
+    return Math.abs(hit.y-y)<.58&&hit.distance<road[4]*.5+.27;
+  });
+}
+
+export function overheadRoadAt(x:number,z:number,y:number,roads:Road[],exclude?:Road){
+  let deck=Infinity;
+  for(const road of roads){
+    if(road===exclude||road[7]<0||Math.max(road[5],road[6])<y+.65)continue;
+    const hit=projectOnRoad(x,z,road);
+    if(hit.y>y+.6&&hit.distance<road[4]*.5+1.6)deck=Math.min(deck,hit.y);
+  }
+  return deck;
+}
+
+export function exposedBridgeEdge(road:Road,offset:number,network:Road[]):Road[]{
+  const dx=road[2]-road[0],dz=road[3]-road[1],length=Math.hypot(dx,dz);
+  if(length<.2||Math.min(road[5],road[6])<=.44)return [];
+  const nx=dz/length,nz=-dx/length, count=Math.max(1,Math.ceil(length/4.5));
+  const spans:Road[]=[];
+  let start:number|null=null;
+  for(let i=0;i<count;i++){
+    const blocked=[.13,.5,.87].some(fraction=>{
+      const along=(i+fraction)/count;
+      return sameLevelRoadAt(road[0]+dx*along+nx*offset,road[1]+dz*along+nz*offset,
+        road[5]+(road[6]-road[5])*along,network,road);
+    });
+    if(blocked&&start!==null){
+      spans.push(roadSlice(road,start,i/count));start=null;
+    }else if(!blocked&&start===null)start=i/count;
+  }
+  if(start!==null)spans.push(roadSlice(road,start,1));
+  return spans;
 }
