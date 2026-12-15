@@ -239,6 +239,7 @@ export function CaptureStudio({city,corridor,initialReport}:{city:Box;corridor:C
         </article>
         <article className={styles.panel}><div className={styles.eyebrow}><ShieldCheck size={16}/> PROVENANCE</div><h2>Capture manifest</h2>
           <div className={styles.fields}><label>Project name<input value={project.title} maxLength={120} onChange={e=>update("title",e.target.value)}/></label>
+            <label>Capture ID<input value={project.id} maxLength={45} onChange={e=>update("id",e.target.value)}/></label>
             <label>Capture type<select value={project.medium} onChange={e=>update("medium",e.target.value)}>{captureMedia.map(item=><option key={item}>{item}</option>)}</select></label>
             <label>Rights holder<input value={project.author} maxLength={160} onChange={e=>update("author",e.target.value)}/></label>
             <label>Capture date<input type="date" value={project.capturedAt} onChange={e=>update("capturedAt",e.target.value)}/></label>
@@ -247,7 +248,7 @@ export function CaptureStudio({city,corridor,initialReport}:{city:Box;corridor:C
           <label className={styles.check}><input type="checkbox" checked={project.permissionConfirmed} onChange={e=>update("permissionConfirmed",e.target.checked)}/> Permission covers processing and publishing derived assets</label>
           {missing.length>0?<ul className={styles.gaps}>{missing.map(item=><li key={item}>{item}</li>)}</ul>:<p>Capture metadata is complete. Validate alignment in the importer.</p>}
           <div className={styles.row}><label className={styles.file}><span>Import manifest</span><input aria-label="Import capture manifest" type="file" accept=".json" onChange={e=>{const file=e.target.files?.[0];if(file)void importManifest(file);e.target.value="";}}/></label>
-            <button type="button" disabled={!validBox(project.bbox,city)} onClick={()=>download(new Blob([JSON.stringify(project,null,2)+"\n"],{type:"application/json"}),`${project.id}-capture.json`)}><Download size={15}/> Export manifest</button></div>
+            <button type="button" disabled={!validBox(project.bbox,city)||!/^[a-z0-9-]{2,45}$/.test(project.id)} onClick={()=>download(new Blob([JSON.stringify(project,null,2)+"\n"],{type:"application/json"}),`${project.id}-capture.json`)}><Download size={15}/> Export manifest</button></div>
         </article>
       </section>
       <section className={styles.grid}>

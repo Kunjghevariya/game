@@ -18,6 +18,7 @@ export const validBox = (bounds:Box,city:Box) => bounds?.length===4 && bounds.ev
 
 export function captureGaps(project:CaptureProject, city:Box) {
   const gaps:string[] = [];
+  if (!/^[a-z0-9-]{2,45}$/.test(project.id)) gaps.push("Give the capture a short lowercase ID with hyphens.");
   if (!project.title.trim() || !validBox(project.bbox,city)) gaps.push("Give the capture a title and a valid area inside Surat.");
   if (!validDate(project.capturedAt)) gaps.push("Record the acquisition date.");
   if (!project.author.trim() || !project.reference.trim() || !captureLicences.includes(project.licence) || !project.permissionConfirmed) gaps.push("Record the rights holder, permission evidence and licence.");

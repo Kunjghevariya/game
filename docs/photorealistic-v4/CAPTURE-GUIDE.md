@@ -55,3 +55,14 @@ node scripts/import-recordings.mjs .captures/audio/recordings.json
 ```
 
 The importer checks codec metadata, duration, sample rate, and measured peaks with FFmpeg. Editable levels, RPM interpolation, cabin and exterior profiles, and resource bounds are handled by the game. The provided catalogue has zero licensed recordings until an approved pack is imported. Synthesized audio is available in the default game.
+
+## Verified storefront signs
+
+Use a privacy-reviewed photograph of the actual sign. Keep the crop in its source capture directory. The `storefronts.json` project lists each `placeId`, `footprint`, measured `coordinate` as `[longitude, latitude]`, sign center height above local datum, `width`, `signHeight`, and relative image `file`. Include `source.author`, `source.licence`, `source.reference`, `source.capturedAt`, `source.reviewedBy`, `source.permissionConfirmed` and `source.privacyReviewed`. The importer verifies the named directory listing and facade alignment, strips EXIF from the WebP derivative, and records provenance. It preserves the lettering visible in the crop. New shop entrances require separate source evidence.
+
+```sh
+node scripts/import-storefronts.mjs .captures/nanpura/storefronts.json --dry-run
+node scripts/import-storefronts.mjs .captures/nanpura/storefronts.json
+```
+
+The renderer places reviewed signs near the player. If a surveyed model replaces that footprint, its own textures supply the facade details. In the default catalogue, real business identities appear in the searchable map and the street-level facade rendering remains neutral.
