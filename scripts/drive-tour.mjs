@@ -102,16 +102,26 @@ function routeFrom(first,goal,banned){
   return result.reverse();
 }
 
-const shift = (lane,point) => {
+const shift = (lane,point,lateral) => {
   // A wide one-way segment has room to pass queued traffic on its right.
   const width=lane.road[4];
-  const offset=width*(lane.road[8]?(width>=8.6?-.16:.10):.195);
+  const offset=lateral??width*(lane.road[8]?(width>=8.6?-.16:.10):.195);
   return {x:point.x+Math.cos(lane.yaw)*offset,z:point.z-Math.sin(lane.yaw)*offset};
 };
 
 function interpolate(a,b,t){return {x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t};}
 
-export function tourPath(lanes,pose,goal,banned=new Set()){
+export function tourPath(lanes,pose,goal,banned=new Set(),clearance){
+  const avoided=new Set(banned);
+  for(let attempt=0;attempt<8;attempt++){
+    const plan=buildPath(lanes,pose,goal,avoided,clearance);
+    if(!plan||!plan.obstruction)return plan;
+    avoided.add(plan.obstruction.id);
+  }
+  return null;
+}
+
+function buildPath(lanes,pose,goal,banned,clearance){
   const candidates=closest(lanes,pose);
   let start,route;
   for(const choice of candidates){
@@ -120,6 +130,24 @@ export function tourPath(lanes,pose,goal,banned=new Set()){
   }
   if(!start||!route)return null;
   const points=[];
+  function pickOffset(edge,from,to){
+    if(!clearance)return undefined;
+    const w=edge.road[4],preferred=edge.road[8]?(w>=8.6?-.16:.10):.195;
+    let choice;
+    for(const multiple of [preferred,.10,0,-.10,-.19,.26,-.26]){
+      const offset=w*multiple;
+      const steps=Math.max(2,Math.ceil((to-from)*edge.length/1.65));
+      let margin=3;
+      for(let i=0;i<=steps;i++){
+        const t=from+(to-from)*i/steps,point=shift(edge,interpolate(edge.from,edge.to,t),offset);
+        margin=Math.min(margin, clearance(point.x,point.z,edge.from.y+(edge.to.y-edge.from.y)*t));
+      }
+      const score=Math.min(1.2,margin)-Math.abs(multiple-preferred)*.4;
+      if(!choice||score>choice.score)choice={offset,score,margin};
+    }
+    return choice;
+  }
+  let lastOffset;
   function push(point,edge){
     const prev=points.at(-1),length=prev?distance(point,prev):0;
     if(prev&&length<.14)return;
@@ -128,11 +156,15 @@ export function tourPath(lanes,pose,goal,banned=new Set()){
   for(let i=0;i<route.length;i++){
     const edge=route[i],last=route[i-1],next=route[i+1];
     const trim=(other)=>other?Math.min(6.6,edge.length*.36,other.length*.36):0;
-    const begin=shift(edge,interpolate(edge.from,edge.to,i===0?start.t:trim(last)/edge.length));
-    const finish=shift(edge,interpolate(edge.from,edge.to,1-trim(next)/edge.length));
+    const from=i===0?start.t:trim(last)/edge.length,to=1-trim(next)/edge.length;
+    const lane=pickOffset(edge,Math.min(from,to),Math.max(from,to));
+    if(lane&&lane.margin<.76&&i>0)return {obstruction:edge};
+    const offset=lane?.offset;
+    const begin=shift(edge,interpolate(edge.from,edge.to,from),offset);
+    const finish=shift(edge,interpolate(edge.from,edge.to,to),offset);
     if(last){
       const previous=points.at(-1);
-      const center=interpolate(shift(last,edge.from),shift(edge,edge.from),.5);
+      const center=interpolate(shift(last,edge.from,lastOffset),shift(edge,edge.from,offset),.5);
       for(let step=1;step<=6;step++){
         const t=step/6;
         push(interpolate(interpolate(previous,center,t),interpolate(center,begin,t),t),edge);
@@ -140,6 +172,7 @@ export function tourPath(lanes,pose,goal,banned=new Set()){
     }else push(begin,edge);
     const count=Math.max(1,Math.ceil(distance(begin,finish)/2.4));
     for(let step=1;step<=count;step++)push(interpolate(begin,finish,step/count),edge);
+    lastOffset=offset;
   }
   return {points,end:route.at(-1).to,length:points.at(-1).d};
 }
@@ -189,4 +222,45 @@ export function followTour(path,pose,state){
   const targetSpeed=Math.min(pace,passing?19:safeGap);
   const throttle=targetSpeed<1?0:clamp(.28+(targetSpeed-pose.speed)*.07,0,.72);
   return {remaining,edge:lane.id,offset:best,leader,passing,control:[clamp(error*1.85,-1,1),throttle,0,targetSpeed<1||pose.speed>targetSpeed+3]};
+}
+
+export function tourClearance(city,loadSector){
+  const sectors=new Map(),locations=new Set(city.chunks),side=city.chunkSize;
+  const box=ring=>ring.reduce(([left,top,right,bottom],[x,z])=>[Math.min(left,x),Math.min(top,z),Math.max(right,x),Math.max(bottom,z)],
+    [Infinity,Infinity,-Infinity,-Infinity]);
+  function local(cell){
+    if(!locations.has(cell))return [];
+    if(!sectors.has(cell)){
+      const data=loadSector(cell);
+      sectors.set(cell,data.b.map(([height,,rings])=>({height,rings,bounds:box(rings[0])})));
+      if(sectors.size>64)sectors.delete(sectors.keys().next().value);
+    }
+    return sectors.get(cell);
+  }
+  function ringTest(x,z,ring,limit){
+    let enclosed=false,margin=limit;
+    for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+      const [a,b]=ring[j],[c,d]=ring[i],dx=c-a,dz=d-b;
+      if((b>z)!==(d>z)&&x<(c-a)*(z-b)/(d-b)+a)enclosed=!enclosed;
+      const t=clamp(((x-a)*dx+(z-b)*dz)/(dx*dx+dz*dz||1),0,1);
+      margin=Math.min(margin,Math.hypot(x-a-t*dx,z-b-t*dz));
+    }
+    return {enclosed,margin};
+  }
+  return (x,z,y)=>{
+    const reach=3;
+    let best=reach;
+    for(let col=Math.floor((x-reach)/side);col<=Math.floor((x+reach)/side);col++)for(let row=Math.floor((z-reach)/side);row<=Math.floor((z+reach)/side);row++){
+      for(const item of local(`${col}_${row}`)){
+        const [left,top,right,bottom]=item.bounds;
+        if(x<left-reach||x>right+reach||z<top-reach||z>bottom+reach||y>item.height+.3)continue;
+        const outer=ringTest(x,z,item.rings[0],reach);
+        const holes=item.rings.slice(1).map(ring=>ringTest(x,z,ring,reach));
+        const margin=Math.min(outer.margin,...holes.map(hole=>hole.margin));
+        if(outer.enclosed&&!holes.some(hole=>hole.enclosed))return -margin;
+        best=Math.min(best,margin);
+      }
+    }
+    return best;
+  };
 }

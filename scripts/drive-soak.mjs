@@ -1,8 +1,9 @@
 import { chromium } from "playwright";
+import {readFileSync} from "node:fs";
 import { mkdir,readFile,writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { performance } from "node:perf_hooks";
-import { tourNetwork,tourPath,followTour } from "./drive-tour.mjs";
+import { tourNetwork,tourPath,followTour,tourClearance } from "./drive-tour.mjs";
 import { followCourse } from "./soak-course.mjs";
 
 const url=process.env.SOAK_URL||"http://localhost:3144";
@@ -199,16 +200,18 @@ try{
   }
   let p=await readState(),edge=closest(p);
   const lanes=tour?tourNetwork(roads):[];
+  const clearance=tour?tourClearance(JSON.parse(readFileSync("public/data/city.json","utf8")),
+    cell=>JSON.parse(readFileSync(`public/data/chunks/${cell}.json`,"utf8"))):undefined;
   const goals=[{label:"Gopipura corridor",x:313,z:295},{label:"Salabatpura corridor",x:1580,z:130},
     {label:"South Surat corridor",x:705,z:1165},{label:"Athwa approach",x:-492,z:879},{label:"Nanpura",x:-503,z:184}];
   const banned=new Set();
   const follow={index:0};
-  let destination=0,route=tour?tourPath(lanes,p,goals[0]):null;
+  let destination=0,route=tour?tourPath(lanes,p,goals[0],undefined,clearance):null;
   function alternateGoal(){
     for(let offset=1;offset<goals.length;offset++){
       const next=(destination+offset)%goals.length;
       if(Math.hypot(p.x-goals[next].x,p.z-goals[next].z)<180)continue;
-      const plan=tourPath(lanes,p,goals[next],banned);
+      const plan=tourPath(lanes,p,goals[next],banned,clearance);
       if(plan){destination=next;return plan;}
     }
     return null;
@@ -268,7 +271,7 @@ try{
       if(turn.remaining<6&&Math.hypot(p.x-route.end.x,p.z-route.end.z)<13){
         report.tour.completed.push(goals[destination].label);
         destination=(destination+1)%goals.length;
-        route=tourPath(lanes,p,goals[destination],banned)??alternateGoal();
+        route=tourPath(lanes,p,goals[destination],banned,clearance)??alternateGoal();
         follow.index=0;follow.passingUntil=0;follow.escapeBias=0;progressAt=now;
         console.log(JSON.stringify({reached:report.tour.completed.at(-1),at:[p.x,p.z],route:route?.length,goal:goals[destination]}));
       }else if(now-progressAt>18_000){
@@ -282,8 +285,8 @@ try{
         await readState([0,0,0,true]); await page.waitForTimeout(260);
         p=await readState();
         if(report.recoveries%2===0)banned.add(turn.edge);
-        route=tourPath(lanes,p,goals[destination],banned);
-        if(!route){banned.delete(turn.edge);route=tourPath(lanes,p,goals[destination],banned)??alternateGoal();}
+        route=tourPath(lanes,p,goals[destination],banned,clearance);
+        if(!route){banned.delete(turn.edge);route=tourPath(lanes,p,goals[destination],banned,clearance)??alternateGoal();}
         follow.index=0;follow.passingUntil=0;follow.escapeBias=direction*2.8;
         progressAt=performance.now();lastProgress={...p};
       }

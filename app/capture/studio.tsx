@@ -15,6 +15,12 @@ type Coverage = {observedAt:string;bounds:Box;mapillary:{status:string;requested
 const defaultProject = (c:Corridor):CaptureProject => ({schema:1,id:c.id,title:c.name,bbox:c.bbox,medium:captureMedia[0],
   author:"",capturedAt:"",licence:captureLicences[0],reference:"",permissionConfirmed:false,datum:"",footprints:[],controls:[],checkpoints:[],photos:[]});
 
+function suratDate(value:string|null) {
+  if(!value)return "Unknown date";
+  const date=new Date(value);
+  return Number.isFinite(date.getTime())?new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeZone:"Asia/Kolkata"}).format(date):"Unknown date";
+}
+
 function download(blob:Blob,name:string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -198,11 +204,11 @@ export function CaptureStudio({city,corridor,initialReport}:{city:Box;corridor:C
       <section aria-label="Imagery coverage" className={styles.dashboard}>
         <article className={styles.card}><span><MapPin size={17}/> Mapillary</span><strong>{mapillary?mapillary.imageCount.toLocaleString("en-IN"):"Unmeasured"}</strong>
           <p>{mapillary?`${mapillary.sequenceCount} sequences · ${mapillary.facadeVisibility.visible} reviewed visible facades`:report.mapillary.status==="credential-required"?"API credential required to query coverage.":"No verified inventory result."}</p>
-          {mapillary&&<p>{mapillary.earliest?.slice(0,10)??"Unknown date"} to {mapillary.latest?.slice(0,10)??"unknown date"}. {mapillary.facadeVisibility.unknown} images await facade review.</p>}
+          {mapillary&&<p>{suratDate(mapillary.earliest)} to {suratDate(mapillary.latest)}. {mapillary.facadeVisibility.unknown} images await facade review.</p>}
           {report.mapillary.cells.length>0&&<p>{report.mapillary.cells.filter(cell=>cell.status==="complete").length}/{report.mapillary.requestedCells} cells inventoried · longest sampled sequence {mapillary?.continuity[0]?.longestMeters??0} m</p>}
           <label className={styles.file}><span>Load coverage JSON</span><input aria-label="Load coverage JSON" type="file" accept=".json" onChange={e=>{const file=e.target.files?.[0];if(file)void importCoverage(file);e.target.value="";}}/></label></article>
-        <article className={styles.card}><span><Camera size={17}/> KartaView samples</span><strong>{report.kartaview.samples.reduce((sum,sample)=>sum+(sample.pageCount??0),0)}</strong><p>Images returned on the first page in {report.kartaview.samples.filter(s=>s.status==="sampled").length} sampled 500 m areas.</p><a href="/v4/imagery-coverage.json">Open published coverage data</a></article>
-        <article className={styles.card}><span><Layers size={17}/> Surveyed reconstructions</span><strong>{report.surveyedReconstructions}</strong><p>{report.photoVerifiedFacades} photo-verified facades · {report.verifiedStorefronts} verified storefronts</p><p>Evidence collected {report.observedAt.slice(0,10)}</p></article>
+        <article className={styles.card}><span><Camera size={17}/> KartaView samples</span><strong>{report.kartaview.samples.reduce((sum,sample)=>sum+(sample.pageCount??0),0)}</strong><p>Images returned on the first page in {report.kartaview.samples.filter(s=>s.status==="sampled").length} sampled 500 m radius areas.</p><a href="/v4/imagery-coverage.json">Open published coverage data</a></article>
+        <article className={styles.card}><span><Layers size={17}/> Surveyed reconstructions</span><strong>{report.surveyedReconstructions}</strong><p>{report.photoVerifiedFacades} photo-verified facades · {report.verifiedStorefronts} verified storefronts</p><p>Evidence collected {suratDate(report.observedAt)}</p></article>
       </section>
       <details className={`${styles.panel} ${styles.coverage}`}><summary>Geographic coverage and confidence</summary>
         <div className={styles.grid}>

@@ -96,3 +96,16 @@ test("expanded directory preserves package coordinates and never asserts a verif
     assert.equal(entry.entrance,undefined);
   }
 });
+
+test("the mapped tour keeps the approach around Nanpura's intersecting footprint drivable",async()=>{
+  const {tourNetwork,tourPath,tourClearance}=await import("../scripts/drive-tour.mjs");
+  const lanes=tourNetwork(JSON.parse(readFileSync("public/data/roads.json","utf8")));
+  const clear=tourClearance(city,(id:string)=>JSON.parse(readFileSync(`public/data/chunks/${id}.json`,"utf8")));
+  assert.ok(clear(-160.5,9.3,0)<.4);
+  const [x,z,yaw]=city.spawn;
+  const path=tourPath(lanes,{x,z,yaw},{x:313,z:295},undefined,clear);
+  assert.ok(path?.points);
+  const bypass=path.points.filter((point:{x:number;z:number})=>Math.abs(point.x+160)<5&&Math.abs(point.z-11)<6);
+  assert.ok(bypass.length>1);
+  assert.ok(bypass.every((point:{x:number;z:number})=>clear(point.x,point.z,0)>1.05));
+});
