@@ -1,10 +1,11 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { CuboidCollider, RigidBody, useBeforePhysicsStep, type RapierCollider, type RapierRigidBody } from "@react-three/rapier";
+import { CuboidCollider, RigidBody, useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from "@react-three/rapier";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as T from "three";
 import type { Chunk, Road } from "@/game/geo";
+import { audioWorld } from "@/game/audio-model";
 import { presets, useGame, vehicles } from "@/game/store";
 import { canCross, followingSpeed, junctionAspect, leftHandOffset, overlapsRecovery } from "@/game/traffic-rules";
 
@@ -89,6 +90,8 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
   const link=(actor:Actor)=>{
     if(actor.lane)actor.lane=roadMap.index.get(actor.lane.id)??null;
   };
+  const {world,rapier}=useRapier();
+  const heardAt=useRef(0);
   const bodies=useRef<(RapierRigidBody|null)[]>([]);
   const shapes=useRef<(RapierCollider|null)[]>([]);
   useEffect(()=>{active.current.refresh=100;},[roadMap]);
@@ -232,6 +235,20 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
         legs.setColorAt(i*4+limb,arm?palettes[(i+3)%palettes.length]:palettes[6]);
         draw(legs,i*4+limb,x+Math.cos(angle)*side+Math.sin(angle)*offset,y+height+bounce,z-Math.sin(angle)*side+Math.cos(angle)*offset,angle,visible,arm?.72:1,arm?.75:1,1,stop?0:swing);
       }
+    }
+    if(a.sim-heardAt.current>.14){
+      heardAt.current=a.sim;
+      const ear=audioWorld.ear;
+      const local=(actor:Actor)=>Math.hypot(actor.x-ear.x,actor.z-ear.z);
+      audioWorld.traffic=carPool.current.filter(actor=>actor.lane&&local(actor)<102).sort((l,r)=>local(l)-local(r)).slice(0,5).map(actor=>{
+        const rise=actor.y+.71;
+        const x=actor.x-ear.x,y=rise-ear.y,z=actor.z-ear.z,distance=Math.hypot(x,y,z)||1;
+        const blocked=Boolean(world.castRay(new rapier.Ray(ear,{x:x/distance,y:y/distance,z:z/distance}),distance,false,rapier.QueryFilterFlags.ONLY_FIXED));
+        return {x:actor.x,y:rise,z:actor.z,vx:Math.sin(actor.angle)*actor.speed,vz:Math.cos(actor.angle)*actor.speed,
+          level:.36+Math.min(1,actor.speed/17)*.64,blocked};
+      });
+      audioWorld.people=pedPool.current.filter(actor=>actor.lane&&local(actor)<36).slice(0,8).map(actor=>
+        ({x:actor.x,y:actor.y+1.1,z:actor.z,vx:0,vz:0,level:.22}));
     }
     a.junctions.forEach((j,i)=>{
       const lane=j.lanes[0], angle=lane.angle, width=lane.road[4]*.57;

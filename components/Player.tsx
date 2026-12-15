@@ -7,6 +7,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import * as T from "three";
 import type { ChunkLoader } from "@/game/chunks";
+import { audioWorld } from "@/game/audio-model";
 import { cameraRadius, collisionEpsilon, fixedStep, sweepHull, vehicleHull } from "@/game/collision";
 import { projectOnRoad, type City } from "@/game/geo";
 import { look, pressed } from "@/game/input";
@@ -98,7 +99,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     focus:new T.Vector3(x,1.2,z), lastReport:0, hourTick:0, reset:0, vehicle:0,
     physicsReady:false,wheel:0,orbit:0,initialized:false, jumped:false, waterTime:0,
     engine:drivetrain(), slip:0,driveLoad:0,braking:false, previousSpeed:0, hitTime:0, ground:-.14, steerAngle:0,stepClock:0,
-    lastSafe:new T.Vector3(x,.6,z),lastYaw:heading,pendingSpawn:false,streamNotice:false,
+    lastSafe:new T.Vector3(x,.6,z),lastYaw:heading,pendingSpawn:false,streamNotice:false,audioTick:0,stepDistance:0,
   });
   const drag=useRef<number|null>(null);
   useEffect(()=>{
@@ -318,6 +319,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       const impact=impactDamage(s.previousSpeed,inRange?Math.min(Math.abs(forward),Math.abs(s.go)):forward);
       if(impact>=4&&s.stepClock-s.hitTime>.55&&!result.braking){
         s.hitTime=s.stepClock;
+        audioWorld.impact++;audioWorld.impactLevel=Math.min(1,impact*.045);
         useGame.setState({condition:Math.max(0,game.condition-impact)});
         if(impact>=10)announce("Vehicle damaged");
       }
@@ -353,6 +355,10 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
         const clear=Boolean(game.interior)||loader.canTravel([s.foot.x,s.foot.z],next,.32);
         controller.computeColliderMovement(capsule.current,{x:clear?mx*speed*dt:0,y:s.walkY*dt,z:clear?mz*speed*dt:0});
         const shift=controller.computedMovement();
+        if(controller.computedGrounded()){
+          s.stepDistance+=Math.hypot(shift.x,shift.z);
+          if(s.stepDistance>(run?1.35:.76)){s.stepDistance=0;audioWorld.step++;}
+        }
         s.foot.set(clamp(s.foot.x+shift.x,city.bounds[0]+4,city.bounds[2]-4),s.foot.y+shift.y,clamp(s.foot.z+shift.z,city.bounds[1]+4,city.bounds[3]-4));
         if (!game.interior&&loader.wet(s.foot.x,s.foot.z)&&s.foot.y<.96) {s.foot.set(x,.88,z);announce("Returned to shore");}
         avatar.setNextKinematicTranslation(s.foot);
@@ -478,6 +484,19 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       const velocity=target.linvel();
       const kmh=mode==="drive"?Math.round(Math.hypot(velocity.x,velocity.z)*3.6):mode==="drone"&&pressed("KeyW","KeyA","KeyS","KeyD")?(pressed("ShiftLeft","ShiftRight")?151:83):0;
       const hourTick=clock.elapsedTime-s.hourTick;s.hourTick=clock.elapsedTime;
+      const ear=audioWorld.ear;
+      const step=Math.max(.07,hourTick);
+      const forward=camera.getWorldDirection(new T.Vector3());
+      Object.assign(ear,{vx:clamp((camera.position.x-ear.x)/step,-56,56),vz:clamp((camera.position.z-ear.z)/step,-56,56),
+        x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:Math.atan2(forward.x,forward.z)});
+      audioWorld.indoors=Boolean(game.interior);
+      const cover=world.castRay(new rapier.Ray(position,{x:0,y:1,z:0}),5,false,fixed,undefined,undefined,target);
+      audioWorld.sheltered=Boolean(cover);
+      if(clock.elapsedTime-s.audioTick>.65){
+        s.audioTick=clock.elapsedTime;
+        audioWorld.river=Math.max(0,1-loader.waterDistance(position.x,position.z)/90);
+        audioWorld.street=Math.min(1,audioWorld.people.length*.10+audioWorld.traffic.length*.07);
+      }
       const gear=mode!=="drive"?"N":s.engine.gear===-1?"R":s.engine.gear===0||(kmh<2&&!s.driveLoad&&game.transmission==="Automatic")?"N":String(s.engine.gear);
       const fuel=mode==="drive"&&!game.paused?Math.max(0,game.fuel-Math.min(.25,hourTick)*(.004+s.driveLoad*.031+Math.abs(s.go)*.0005)):game.fuel;
       const nearService=sites.find(site=>Math.hypot(position.x-site.point[0],position.z-site.point[1])<16)??null;

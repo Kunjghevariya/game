@@ -63,5 +63,17 @@ export class ChunkLoader {
       y<Math.max(2.8,height)&&insidePolygon(x,z,rings)));
   }
   here(x: number,z: number) { return this.cache.get(chunkAt(x,z,this.city.chunkSize))?.chunk; }
+  waterDistance(x:number,z:number,limit=90){
+    let nearest=limit;
+    for(const id of this.nearby(x,z,1))for(const polygon of this.cache.get(id)?.chunk?.w??[]){
+      if(insidePolygon(x,z,polygon))return 0;
+      for(const ring of polygon)for(let i=1;i<ring.length;i++){
+        const [ax,az]=ring[i-1], [bx,bz]=ring[i], dx=bx-ax,dz=bz-az;
+        const t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1)));
+        nearest=Math.min(nearest,Math.hypot(x-ax-dx*t,z-az-dz*t));
+      }
+    }
+    return nearest;
+  }
   wet(x: number,z: number) { return this.here(x,z)?.w.some(polygon=>insidePolygon(x,z,polygon)) ?? false; }
 }

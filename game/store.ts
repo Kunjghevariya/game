@@ -1,3 +1,4 @@
+import { channelDefaults, type ChannelLevels } from "./audio-model";
 import { create } from "zustand";
 import type { Landmark, Point } from "./geo";
 import type { Transmission } from "./drive";
@@ -33,7 +34,7 @@ type Game = {
   paused: boolean; overlay: "map" | "settings" | "pause" | "services" | "menu" | null; ready: boolean; quality: Quality;
   weather: Weather; hour: number; timeRunning: boolean; headlights: boolean; indicator: -1 | 0 | 1;
   cinematicFx: boolean; transmission:Transmission; shiftEvent:number; slip:number; driveLoad:number; braking:boolean; condition:number; fuel:number;
-  audio: boolean; volume: number; speed: number; rpm: number; gear: string; point: Point; yaw: number; altitude: number;
+  audio: boolean; volume: number; channelLevels:ChannelLevels; speed: number; rpm: number; gear: string; point: Point; yaw: number; altitude: number;
   mission: ActiveMission | null; progress: Progress; destination: Landmark | null; route: Point[];
   notice: string; garage:GarageSave; interior:ServiceSite|null; nearService:ServiceSite|null;
   photo:boolean; captureVersion:number; focusDepth:number; padConnected:boolean; locale:"en"|"gu"|"hi";
@@ -45,7 +46,7 @@ export const useGame = create<Game>(() => ({
   paused: false, overlay: null, ready: false, quality: "Medium",
   weather: "Clear", hour: 17.35, timeRunning: true, headlights: false, indicator: 0,
   cinematicFx: true, transmission:"Automatic",shiftEvent:0,slip:0,driveLoad:0,braking:false,condition:100,fuel:100,
-  audio: true, volume: .58, speed: 0, rpm: 0, gear: "N", point: [0,0], yaw: 0, altitude: 0,
+  audio: true, volume: .58, channelLevels:{...channelDefaults}, speed: 0, rpm: 0, gear: "N", point: [0,0], yaw: 0, altitude: 0,
   mission: null, progress: { completed: 0, discovered: [] }, destination: null, route: [],
   notice: "", garage:freshGarage(),interior:null,nearService:null,photo:false,captureVersion:0,focusDepth:0,padConnected:false,locale:"en",
   weatherOrigin:"simulation",weatherObserved:null,

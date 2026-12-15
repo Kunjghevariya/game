@@ -18,11 +18,14 @@ import { nextInstruction } from "@/game/gps-instructions";
 import { rewards } from "@/game/services";
 import { LoadingSurat, PhotoBar, ServicePanel, WeatherSync } from "./Extras";
 import { distance, landmarksFor } from "@/game/navigation";
-import { cancelMission, missionName, setDestination, startMission, useGameAudio, useSession } from "@/game/session";
+import { cancelMission, missionName, setDestination, startMission,  useSession } from "@/game/session";
 import { announce, chooseVehicle, cycleCamera, presets, setPhoto, toggleOverlay, useGame, vehicles, type Quality, type Vehicle } from "@/game/store";
 
 const Scene = dynamic(() => import("./Scene"), { ssr: false });
 const CityMap = dynamic(() => import("./CityMap"), { ssr: false });
+import { useGameAudio } from "@/game/audio";
+import { audioChannels, channelDefaults } from "@/game/audio-model";
+
 const CloudSave = dynamic(() => import("./CloudSave"), { ssr:false });
 const emptyPlaces: Landmark[]=[];
 const assetRoot=(process.env.NEXT_PUBLIC_ASSET_URL||"").replace(/\/$/,"");
@@ -249,7 +252,7 @@ function MissionCards({places}: {places:Landmark[]}) {
 function SettingsPanel(){
   const t=useLocale(),locale=useGame(s=>s.locale);
   const quality=useGame(s=>s.quality), hour=useGame(s=>s.hour),timeRunning=useGame(s=>s.timeRunning),weather=useGame(s=>s.weather);
-  const audio=useGame(s=>s.audio), volume=useGame(s=>s.volume);
+  const audio=useGame(s=>s.audio), volume=useGame(s=>s.volume), channelLevels=useGame(s=>s.channelLevels);
   const transmission=useGame(s=>s.transmission),cinematicFx=useGame(s=>s.cinematicFx);
   return <div className="settings-content">
     <div className="setting"><div><strong>{t("Graphics quality")}</strong><small>{t("Controls render distance, shadows and traffic density.")}</small></div>
@@ -265,6 +268,13 @@ function SettingsPanel(){
     <div className="setting"><div><strong>{t("Transmission")}</strong><small>{t("Shift with comma and period in Manual.")}</small></div><div className="segmented">{(["Automatic","Manual"] as const).map(option=><button type="button" key={option} aria-pressed={transmission===option} onClick={()=>useGame.setState({transmission:option})}>{t(option)}</button>)}</div></div>
     <div className="setting"><div><strong>{t("Language")}</strong></div><div className="segmented">{([["en","English"],["gu","ગુજરાતી"],["hi","हिन्दी"]] as const).map(([id,label])=><button key={id} type="button" lang={id} aria-pressed={locale===id} onClick={()=>useGame.setState({locale:id})}>{label}</button>)}</div></div>
     <WeatherSync/>
+    <details className="audio-mixer"><summary>{t("Spatial audio mixer")}</summary>
+      {audioChannels.map(channel=><label key={channel}><span>{t(channel[0].toUpperCase()+channel.slice(1))}</span>
+        <input aria-label={t(channel[0].toUpperCase()+channel.slice(1)+" volume")} type="range" min="0" max="1" step=".02"
+          value={channelLevels[channel]} onChange={event=>useGame.setState({channelLevels:{...channelLevels,[channel]:Number(event.target.value)}})}/>
+        <output>{Math.round(channelLevels[channel]*100)}%</output></label>)}
+      <button type="button" className="secondary-button" onClick={()=>useGame.setState({audio:true,volume:.58,channelLevels:{...channelDefaults}})}>{t("Reset audio levels")}</button>
+    </details>
     <CloudSave/>
   </div>;
 }

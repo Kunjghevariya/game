@@ -326,3 +326,9 @@ kbd{background:#263733;border-color:#4a655b;color:#e1e6d6}
 @media(pointer:coarse){
   .speedometer{bottom:79px}.interior-prompt{bottom:103px}
 }
+
+.audio-mixer { border:1px solid var(--line,#394444); border-radius:12px; padding:.8rem 1rem; }
+.audio-mixer summary { cursor:pointer; font-weight:650; }
+.audio-mixer label { display:grid; grid-template-columns:minmax(5.7rem,1fr) minmax(6rem,2fr) 3.2rem; align-items:center; gap:.7rem; padding:.4rem 0; }
+.audio-mixer output { text-align:right; font-variant-numeric:tabular-nums; }
+.audio-mixer .secondary-button { margin-top:.4rem; }

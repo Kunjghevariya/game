@@ -270,3 +270,25 @@ test("all seven vehicle assets load and move under their own power",async({page}
   }
   expect(faults).toEqual([]);
 });
+
+test("independent mixer levels persist, mute stays muted, and reset restores defaults",async({page})=>{
+  await boot(page);
+  await page.getByRole("button",{name:"Settings",exact:true}).click();
+  const settings=page.getByRole("dialog",{name:"Settings"});
+  await settings.getByText("Spatial audio mixer",{exact:true}).click();
+  const engine=settings.getByRole("slider",{name:"Engine volume"});
+  const traffic=settings.getByRole("slider",{name:"Traffic volume"});
+  await engine.fill(".26");
+  await traffic.fill(".42");
+  await settings.getByRole("button",{name:"Mute audio"}).click();
+  await page.reload();
+  await boot(page);
+  await page.getByRole("button",{name:"Settings",exact:true}).click();
+  await expect(settings.getByRole("button",{name:"Unmute audio"})).toBeVisible();
+  await settings.getByText("Spatial audio mixer",{exact:true}).click();
+  await expect(engine).toHaveValue("0.26");
+  await expect(traffic).toHaveValue("0.42");
+  await settings.getByRole("button",{name:"Reset audio levels"}).click();
+  await expect(engine).toHaveValue("0.8");
+  await expect(traffic).toHaveValue("0.6");
+});
