@@ -10,7 +10,7 @@ allowed = {
     "amenity", "shop", "office", "tourism", "healthcare", "leisure", "public_transport",
     "name", "name:en", "name:gu", "name:hi", "brand", "building", "building:part", "building:material",
     "building:colour", "building:levels", "height", "min_height", "roof:shape", "roof:height",
-    "roof:material", "roof:angle", "roof:colour", "entrance", "level", "highway", "crossing",
+    "roof:material", "roof:orientation", "roof:angle", "roof:colour", "entrance", "level", "highway", "crossing",
     "lanes", "surface", "sidewalk", "sidewalk:left", "sidewalk:right", "barrier", "natural",
     "bridge", "layer", "tunnel", "maxspeed", "parking", "access", "oneway", "power",
 }

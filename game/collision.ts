@@ -1,5 +1,6 @@
 import type { Collider, Cuboid, Quaternion, Vector, World } from "@dimforge/rapier3d-compat";
 import { ShapeUtils, Vector2 } from "three";
+import { gableFaces, gablePoints, type Gable } from "./mapped-roof";
 import type { Building, Point, Road } from "./geo";
 
 export const fixedStep=1/60;
@@ -49,13 +50,14 @@ export class CollisionGeometry {
   private vertices:number[]=[];
   private indices:number[]=[];
 
-  private prism(lower:XYZ[],upper:XYZ[],top:number[],rings:number[]){
+  private prism(lower:XYZ[],upper:XYZ[],top:number[],rings:number[],cap=true){
     const base=this.vertices.length/3,n=lower.length;
     for(const point of lower)this.vertices.push(...point);
     for(const point of upper)this.vertices.push(...point);
     for(let i=0;i<top.length;i+=3){
       const [a,b,c]=top.slice(i,i+3);
-      this.indices.push(base+a,base+b,base+c,base+n+a,base+n+c,base+n+b);
+      this.indices.push(base+a,base+b,base+c);
+      if(cap)this.indices.push(base+n+a,base+n+c,base+n+b);
     }
     let offset=0;
     for(const length of rings){
@@ -67,7 +69,15 @@ export class CollisionGeometry {
     }
   }
 
-  building([height,,footprint]:Building){
+  building([height,,footprint]:Building,roof?:Gable){
+    if(roof){
+      const base=this.vertices.length/3;
+      const vertices=gablePoints(roof);
+      this.prism(roof.corners.map(([x,z])=>[x,-.22,z]),vertices.slice(0,4),[0,1,2,0,2,3],[4],false);
+      for(const ridge of vertices.slice(4))this.vertices.push(...ridge);
+      for(const face of gableFaces)this.indices.push(...face.map(i=>base+4+i));
+      return;
+    }
     const rings=footprint.map((ring,i)=>{
       const points=ring.map(([x,z])=>new Vector2(x,z));
       if(points.length>1&&points[0].equals(points.at(-1)!))points.pop();

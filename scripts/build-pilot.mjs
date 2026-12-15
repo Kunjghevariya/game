@@ -103,7 +103,7 @@ for(const item of osm){
     const rings=item.coordinates.map(toLocal), hit=matched(center(rings[0]));
     if(hit&&Math.abs(hit.area-area(rings[0]))<=hit.area*.28&&contains(center(hit.rings[0]),rings)){
       roofs.set(hit.key,{key:hit.key,roof:tags["roof:shape"]??null,roofHeight:tags["roof:height"]??null,
-        roofAngle:tags["roof:angle"]??null,material:tags["building:material"]??null,levels:tags["building:levels"]??null,sources:src});
+        roofAngle:tags["roof:angle"]??null,roofOrientation:tags["roof:orientation"]??null,material:tags["building:material"]??null,levels:tags["building:levels"]??null,sources:src});
     }
   }
 }

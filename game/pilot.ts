@@ -13,7 +13,7 @@ export type PilotSurvey={
   schema:1;coverage:string;capturedAt:string;overtureRelease:string|null;bbox:[number,number,number,number];
   counts:Record<string,number>;places:PilotPlace[];details:Detail[];
   entrances:{id:string;point:Point;type:string;level:string|null;sources:DataSource[]}[];
-  buildings:{key:string;material:string|null;roof:string|null;roofHeight:string|null;roofAngle:string|null;levels:string|null;sources:DataSource[]}[];
+  buildings:{key:string;material:string|null;roof:string|null;roofHeight:string|null;roofAngle:string|null;roofOrientation?:string|null;levels:string|null;sources:DataSource[]}[];
 };
 const assetRoot=(process.env.NEXT_PUBLIC_ASSET_URL||"").replace(/\/$/,"");
 let surveying:Promise<PilotSurvey>|undefined;

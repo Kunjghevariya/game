@@ -6,6 +6,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "rea
 import * as T from "three";
 import { type ChunkLoader } from "@/game/chunks";
 import { chunkAt, insidePolygon, projectOnRoad, type Chunk, type City, type Point, type Road } from "@/game/geo";
+import { gableFaces, gablePoints, mappedGable, type Gable } from "@/game/mapped-roof";
 import { CollisionGeometry } from "@/game/collision";
 import { exposedBridgeEdge, overheadRoadAt, roadInHeightRange, sameLevelRoadAt, speedBreaker } from "@/game/road-detail";
 import { presets, useGame } from "@/game/store";
@@ -121,6 +122,7 @@ const waterMaterial=new T.ShaderMaterial({
 function buildChunk(data:Chunk,near:boolean,realLife:boolean,trees:Point[], metadata:Map<string,PilotSurvey["buildings"][number]>,skip:Set<string>, network:Road[]) {
   const street=new Batch(), trims=new Batch(), marks=new Batch(), walls=new Batch(), caps=new Batch(), water=new Batch(), grass=new Batch(), details=new Batch(), signs=new Batch();
   const foliage:Instance[]=[], trunks:Instance[]=[], lamps:Instance[]=[],bulbs:Instance[]=[],towers:Instance[]=[],rails:Instance[]=[];
+  const roofs=new Map<string,Gable>();
   const dividers:Road[]=[], bridgeEdges:{road:Road; offset:number}[]=[];
   const buildingBoxes=data.b.map(b=>{
     const ring=b[2][0], xs=ring.map(p=>p[0]), zs=ring.map(p=>p[1]);
@@ -209,13 +211,19 @@ function buildChunk(data:Chunk,near:boolean,realLife:boolean,trees:Point[], meta
       }
     }
   }
-  for(const [height,seed,rings] of data.b){
+  for(const building of data.b){
+    const [height,seed,rings]=building;
     const key=`${seed}:${rings[0][0].join(",")}`;
     if(skip.has(key))continue;
     const measured=metadata.get(key);
-    const lift=Math.max(2.8,height), style=realLife&&measured?.material==="brick"?4:seed%6;
+    const gable=realLife?mappedGable(building,measured):null;
+    const lift=gable?.eaves??Math.max(2.8,height), style=realLife&&measured?.material==="brick"?4:seed%6;
     const tint=realLife?palette[seed%palette.length].clone().lerp(concrete,.34):palette[seed%palette.length];
-    caps.polygon(rings,lift,color(seed%3===0?"#84818a":"#b5a6a2"));
+    if(gable){
+      roofs.set(key,gable);
+      const points=gablePoints(gable), roofTint=color("#8c7770");
+      for(const [a,b,c] of gableFaces)caps.triangle(points[a],points[b],points[c],roofTint);
+    }else caps.polygon(rings,lift,color(seed%3===0?"#84818a":"#b5a6a2"));
     for(const ring of rings)for(let i=1;i<ring.length;i++){
       const [x,z]=ring[i-1],[x1,z1]=ring[i],span=Math.hypot(x-x1,z-z1);
       if(span<.15)continue;
@@ -245,7 +253,7 @@ function buildChunk(data:Chunk,near:boolean,realLife:boolean,trees:Point[], meta
           }
         }
       }
-      if(near && span>3)caps.quad([x,lift,z],[x1,lift,z1],[x1,lift+.32,z1],[x,lift+.32,z],concrete);
+      if(near&&!gable&&span>3)caps.quad([x,lift,z],[x1,lift,z1],[x1,lift+.32,z1],[x,lift+.32,z],concrete);
     }
     if(near&&!realLife&&height>7&&seed%3===0){
       const [minX,minZ,maxX,maxZ]=[Math.min(...rings[0].map(p=>p[0])),Math.min(...rings[0].map(p=>p[1])),Math.max(...rings[0].map(p=>p[0])),Math.max(...rings[0].map(p=>p[1]))];
@@ -266,14 +274,17 @@ function buildChunk(data:Chunk,near:boolean,realLife:boolean,trees:Point[], meta
       if(insidePolygon(x,z,p))tree(x,z,random,true);
     }
   }
-  return {street:street.geo(),trims:trims.geo(),marks:marks.geo(),walls:walls.geo(),caps:caps.geo(),water:water.geo(),grass:grass.geo(),details:details.geo(),signs:signs.geo(),foliage,trunks,lamps,bulbs,towers,rails,dividers,bridgeEdges};
+  return {street:street.geo(),trims:trims.geo(),marks:marks.geo(),walls:walls.geo(),caps:caps.geo(),water:water.geo(),grass:grass.geo(),details:details.geo(),signs:signs.geo(),foliage,trunks,lamps,bulbs,towers,rails,dividers,bridgeEdges,roofs};
 }
 
 function SectorCollision({id,data,mesh,loader,skip}:{id:string;data:Chunk;mesh:ReturnType<typeof buildChunk>;loader:ChunkLoader;skip:Set<string>}){
   const {world,rapier}=useRapier();
   useLayoutEffect(()=>{
     const walls=new CollisionGeometry(), surfaces=new CollisionGeometry();
-    for(const building of data.b)if(!skip.has(`${building[1]}:${building[2][0][0].join(",")}`))walls.building(building);
+    for(const building of data.b){
+      const key=`${building[1]}:${building[2][0][0].join(",")}`;
+      if(!skip.has(key))walls.building(building,mesh.roofs.get(key));
+    }
     for(const r of data.r){
       if((r[5]>.03||r[6]>.03)&&r[7]>=0)surfaces.road(r,r[4]+(r[7]>=2?3:1.6));
       for(const ramp of speedBreaker(r))surfaces.road(ramp,ramp[4],0,0,.17);

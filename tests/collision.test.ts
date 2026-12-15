@@ -158,3 +158,19 @@ test("the mapped flyover section that stopped the shuttle keeps its inner lane o
   assert.ok(inner.length>0&&inner.every(road=>road[6]+.82<5.8));
   assert.deepEqual(exposedBridgeEdge(lowerRamp,edge,network),[lowerRamp]);
 });
+
+test("tagged gable faces collide at the ridge and lower eaves",async()=>{
+  const {mappedGable}=await import("../game/mapped-roof");
+  const building=rectangle(0,0,12,6);
+  const roof=mappedGable(building,{roof:"gabled",roofAngle:"20",roofHeight:null});
+  assert.ok(roof&&roof.eaves<6.1);
+  assert.equal(mappedGable(building,{roof:"gabled",roofAngle:null,roofHeight:null}),null);
+  const geometry=new CollisionGeometry();
+  geometry.building(building,roof);
+  const world=scene(geometry);
+  try{
+    const ray=(z:number)=>world.castRay(new Rapier.Ray(v(6,15,z),v(0,-1,0)),12,true);
+    assert.ok(Math.abs(15-ray(3)!.timeOfImpact-building[0])<.05);
+    assert.ok(15-ray(.4)!.timeOfImpact<6.2);
+  }finally{world.free();}
+});
