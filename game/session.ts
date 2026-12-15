@@ -1,8 +1,7 @@
 "use client";
 
-import { Howl, Howler } from "howler";
+import { normalizedLevel, readChannelLevels } from "./audio-model";
 import { useEffect } from "react";
-import { look } from "./input";
 import { routeTo } from "./routing-client";
 import { createMission, distance } from "./navigation";
 import { announce, chooseVehicle, useGame, type MissionKind, type Progress } from "./store";
@@ -62,12 +61,14 @@ export function useSession(places:Landmark[]){
     const garage=readGarage(readStorage(garageKey));
     const current=useGame.getState();
     useGame.setState({garage,...(garage.fleet[current.vehicle]??freshVehicle())});
-    const prefs=readStorage<Pick<ReturnType<typeof useGame.getState>,"audio"|"volume"|"quality"|"locale"|"cinematicFx"|"transmission">>(prefsKey);
+    const prefs=readStorage<Pick<ReturnType<typeof useGame.getState>,"audio"|"volume"|"channelLevels"|"realLife"|"trafficEnabled"|"lookSensitivity"|"quality"|"locale"|"cinematicFx"|"transmission">>(prefsKey);
     if(prefs){
       const valid=["Low","Medium","High","Ultra"];
       useGame.setState({
         ...(typeof prefs.audio==="boolean"?{audio:prefs.audio}:{}),
-        ...(typeof prefs.volume==="number"?{volume:Math.max(0,Math.min(1,prefs.volume))}:{}),
+        volume:normalizedLevel(prefs.volume,.58),
+        channelLevels:readChannelLevels(prefs.channelLevels),
+        realLife:prefs.realLife===true,trafficEnabled:prefs.trafficEnabled!==false,lookSensitivity:Math.max(.25,Math.min(2,typeof prefs.lookSensitivity==="number"?prefs.lookSensitivity:1)),
         ...(prefs.quality&&valid.includes(prefs.quality)?{quality:prefs.quality}:{}),
         ...(prefs.locale==="gu"||prefs.locale==="hi"?{locale:prefs.locale}:{}),
         ...(typeof prefs.cinematicFx==="boolean"?{cinematicFx:prefs.cinematicFx}:{}),
@@ -83,8 +84,8 @@ export function useSession(places:Landmark[]){
     window.addEventListener("pagehide",flush);
     const unsubscribe=useGame.subscribe((state,last)=>{
       if(state.progress!==last.progress)writeStorage(progressKey,state.progress);
-      if(state.quality!==last.quality||state.audio!==last.audio||state.volume!==last.volume||state.locale!==last.locale||state.cinematicFx!==last.cinematicFx||state.transmission!==last.transmission) {
-        writeStorage(prefsKey,{audio:state.audio,volume:state.volume,quality:state.quality,locale:state.locale,cinematicFx:state.cinematicFx,transmission:state.transmission});
+      if(state.quality!==last.quality||state.audio!==last.audio||state.volume!==last.volume||state.channelLevels!==last.channelLevels||state.realLife!==last.realLife||state.trafficEnabled!==last.trafficEnabled||state.lookSensitivity!==last.lookSensitivity||state.locale!==last.locale||state.cinematicFx!==last.cinematicFx||state.transmission!==last.transmission) {
+        writeStorage(prefsKey,{audio:state.audio,volume:state.volume,channelLevels:state.channelLevels,realLife:state.realLife,trafficEnabled:state.trafficEnabled,lookSensitivity:state.lookSensitivity,quality:state.quality,locale:state.locale,cinematicFx:state.cinematicFx,transmission:state.transmission});
       }
       if(state.garage!==last.garage||state.condition!==last.condition)flush();
       if(state.fuel!==last.fuel&&timer===undefined)timer=setTimeout(flush,1600);
@@ -138,56 +139,4 @@ export function useSession(places:Landmark[]){
     },450);
     return ()=>clearInterval(timer);
   },[places]);
-}
-
-const assetRoot=(process.env.NEXT_PUBLIC_ASSET_URL||"").replace(/\/$/,"");
-export function useGameAudio(){
-  useEffect(()=>{
-    const sounds=new Map<string,Howl>();
-    const create=(name:string,loop:boolean)=>{
-      const existing=sounds.get(name);
-      if(existing)return existing;
-      const sound=new Howl({src:[`${assetRoot}/audio/${name}.wav`],loop,volume:0});
-      sounds.set(name,sound);
-      return sound;
-    };
-    let unlocked=false, previousHorn=look.horn, previousShift=useGame.getState().shiftEvent;
-    let engineName="";
-    const unlock=()=>{unlocked=true;};
-    window.addEventListener("pointerdown",unlock);
-    window.addEventListener("keydown",unlock);
-    const tick=setInterval(()=>{
-      if(!unlocked)return;
-      const game=useGame.getState();
-      const active=game.audio&&game.ready&&!game.paused,driving=active&&game.mode==="drive";
-      Howler.volume(game.volume);
-      const nextEngine=`engine-${game.vehicle}`;
-      if(nextEngine!==engineName){
-        sounds.get(engineName)?.unload();sounds.delete(engineName);
-        engineName=nextEngine;
-      }
-      const mix=(name:string,target:number,rate=1)=>{
-        const loop=target>.008?create(name,true):sounds.get(name);
-        if(!loop)return;
-        loop.rate(rate);
-        if(target>.008&&!loop.playing())loop.play();
-        const level=active?loop.volume()+(target-loop.volume())*.48:0;
-        loop.volume(level);
-        if(target<=.008&&level<=.012&&loop.playing())loop.pause();
-      };
-      mix(engineName,driving&&game.fuel>0?.10+game.rpm*.21+game.driveLoad*.32:0,.61+game.rpm*1.72);
-      mix("ambience",active?.32:0);
-      mix("rain",active&&game.weather==="Rain"?.39:0);
-      mix("monsoon",active&&game.weather==="Monsoon"?.62:0);
-      mix("tyre",driving?.48*game.slip:0,.87+game.speed*.003);
-      if(previousHorn!==look.horn&&driving){const horn=create("horn",false);horn.volume(.44);horn.play();}
-      if(previousShift!==game.shiftEvent&&driving&&game.speed>9){const shift=create("shift",false);shift.volume(.23);shift.play();}
-      previousHorn=look.horn;previousShift=game.shiftEvent;
-    },52);
-    return()=>{
-      clearInterval(tick);
-      window.removeEventListener("pointerdown",unlock);window.removeEventListener("keydown",unlock);
-      for(const sound of sounds.values())sound.unload();
-    };
-  },[]);
 }

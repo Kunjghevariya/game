@@ -39,3 +39,15 @@ The facade and sign atlases, PBR surface textures, HDR sky reflection maps, vehi
 Gujarati and Hindi text use [Noto Sans Gujarati](https://fonts.google.com/noto/specimen/Noto+Sans+Gujarati) and [Noto Sans Devanagari](https://fonts.google.com/noto/specimen/Noto+Sans+Devanagari) under SIL Open Font License 1.1. Other font attributions appear above.
 
 Landmark structures and landscape are original interpretive models at mapped locations. The gameplay locations and prices for fuel, repairs, and indoor visits are fictional. Traffic volume, pedestrian movement, signal timing, and simulated environmental conditions are generated during play. The simulator uses no live traffic feed.
+
+## Real Life pilot snapshot
+
+The pilot's [survey file](../public/pilot/survey.json) keeps source provider, revision or record date, and licence on individual records. OpenStreetMap data came from the public map API for 72.80925–72.81525° E and 21.18705–21.19245° N, retrieved on 15 December 2026. It is available under ODbL 1.0. The added layer includes named amenities, road tags, trees and building metadata. The source export's SHA-256 is embedded in the compiled survey. [OpenStreetMap data licence](https://www.openstreetmap.org/copyright)
+
+Overture Places records are from release `2026-11-18.0`, with record-level source metadata for entries accepted under CDLA-Permissive-2.0. Overture Transportation and Building Part records from the same release retain their ODbL source information. Geographic joins to the original footprint are local inferences. Dataset confidence provides a source score, and places in the pilot await field confirmation. [Overture attribution](https://docs.overturemaps.org/attribution/) · [CDLA-Permissive-2.0](https://cdla.dev/permissive-2-0/)
+
+The new cockpit components, mirror shaders, spatial effects, radio loop, synthesized steps and river or market ambience are original simulator assets. The traffic and radio sounds represent the simulation.
+
+Independently licensed photographs were used for comparison. The river panorama by Ravi Kukadia is CC BY-SA 3.0, the Nanpura skyline photo by Rahul Bhadane is CC BY-SA 4.0, and Nikunjbohra's Gopi Talav image is CC BY-SA 4.0. These references remain externally linked. The pilot includes no reconstructed street facades or photographic facade textures. [Tapi panorama](https://commons.wikimedia.org/wiki/File:Tapi_paramoma_3.jpg) · [Nanpura skyline](https://commons.wikimedia.org/wiki/File:Skyline_of_Surat_,Nanpura_area.jpg) · [Gopi Talav](https://commons.wikimedia.org/wiki/File:GOPI_TALAV.jpg)
+
+The optional renderer adapters use [3D Tiles Renderer](https://github.com/NASA-AMMOS/3DTilesRendererJS) under Apache-2.0 and [Spark](https://github.com/sparkjsdev/spark) under MIT. Each capture imported separately retains its own rights and attribution in the reconstruction catalogue. See [the capture workflow](real-life-v3/CAPTURE.md).

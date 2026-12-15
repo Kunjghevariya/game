@@ -1,23 +1,26 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { CuboidCollider, RigidBody, useBeforePhysicsStep, type RapierCollider, type RapierRigidBody } from "@react-three/rapier";
+import { CuboidCollider, RigidBody, useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from "@react-three/rapier";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as T from "three";
+import type { ChunkLoader } from "@/game/chunks";
 import type { Chunk, Road } from "@/game/geo";
+import { audioWorld } from "@/game/audio-model";
 import { presets, useGame, vehicles } from "@/game/store";
 import { canCross, followingSpeed, junctionAspect, leftHandOffset, overlapsRecovery } from "@/game/traffic-rules";
 
 type Lane = {id:string;road:Road; from:Node; to:Node; angle:number; length:number; reverse:boolean};
 type Node = {id:string;x:number; z:number; y:number; lanes:Lane[]; signal:boolean};
-type Actor = {lane:Lane|null; t:number; speed:number; seed:number; x:number;y:number;z:number;angle:number;braking:boolean;side:number;lastCross:string;stride:number;crossing:{x:number;z:number;toX:number;toZ:number;t:number}|null};
+type Actor = {lane:Lane|null; t:number; speed:number; seed:number; x:number;y:number;z:number;angle:number;braking:boolean;side:number;lastCross:string;stride:number;crossing:{x:number;z:number;toX:number;toZ:number;t:number}|null;blocked:number};
 const carCount=32, walkingCount=16, junctionCount=20;
+const quiet={traffic:0,people:0};
 const palettes=["#c1bbc8","#d29c88","#b3aebf","#a4aa83","#cfb9af","#9679b8","#677c98","#cbb763"].map(v=>new T.Color(v));
 const colors=["#ff4961","#ffc265","#77dc9f"].map(v=>new T.Color(v));
 const paintRickshaw=new T.Color("#578556"),paintScooter=new T.Color("#b0976a");
 const glassRickshaw=new T.Color("#c4a956"),glassScooter=new T.Color("#8d9c9a"),glassCar=new T.Color("#56626b");
 const brakeOn=new T.Color("#ff4b3c"),brakeOff=new T.Color("#ab3e3b");
-const makeActor=(i:number):Actor=>({lane:null,t:0,speed:0,seed:7141+i*17329,x:0,y:0,z:0,angle:0,braking:false,side:1,lastCross:"",stride:0,crossing:null});
+const makeActor=(i:number):Actor=>({lane:null,t:0,speed:0,seed:7141+i*17329,x:0,y:0,z:0,angle:0,braking:false,side:1,lastCross:"",stride:0,crossing:null,blocked:0});
 const random=(a:Actor)=>{a.seed=(Math.imul(a.seed,1664525)+1013904223)>>>0;return a.seed/4294967296;};
 
 function graph(chunks:Chunk[]) {
@@ -79,7 +82,7 @@ function mesh(ref:RefObject<T.InstancedMesh|null>,count:number,geometry:React.Re
   return <instancedMesh ref={ref} args={[undefined,undefined,count]} frustumCulled={false} count={0}>{geometry}{material}</instancedMesh>;
 }
 
-export function Traffic({chunks}:{chunks:Chunk[]}){
+export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
   const cars=useRef<T.InstancedMesh>(null),glass=useRef<T.InstancedMesh>(null),front=useRef<T.InstancedMesh>(null),rear=useRef<T.InstancedMesh>(null);
   const peds=useRef<T.InstancedMesh>(null),heads=useRef<T.InstancedMesh>(null), poles=useRef<T.InstancedMesh>(null),bulbs=useRef<T.InstancedMesh>(null),stripes=useRef<T.InstancedMesh>(null);
   const carPool=useRef(Array.from({length:carCount},(_,i)=>makeActor(i))),pedPool=useRef(Array.from({length:walkingCount},(_,i)=>makeActor(i+90)));
@@ -89,6 +92,19 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
   const link=(actor:Actor)=>{
     if(actor.lane)actor.lane=roadMap.index.get(actor.lane.id)??null;
   };
+  const {world,rapier}=useRapier();
+  const carClearance=useMemo(()=>new rapier.Cuboid(.75,.36,1.78),[rapier]);
+  const pedClearance=useMemo(()=>new rapier.Capsule(.48,.22),[rapier]);
+  const filters=rapier.QueryFilterFlags.ONLY_FIXED;
+  const obstacle=useMemo(()=>(collider:RapierCollider)=>loader.isSolid(collider.handle),[loader]);
+  const visiblePath=(actor:Actor,from:{x:number;y:number;z:number},shape:typeof carClearance|typeof pedClearance,radius:number,y:number)=>{
+    const x=actor.x-from.x,z=actor.z-from.z;
+    if(Math.hypot(x,z)<.001)return true;
+    const rotation={x:0,y:Math.sin(actor.angle*.5),z:0,w:Math.cos(actor.angle*.5)};
+    return !world.castShape({x:from.x,y:from.y+y,z:from.z},rotation,{x,y:0,z},shape,radius,1,false,
+      filters,undefined,undefined,undefined,obstacle);
+  };
+  const heardAt=useRef(0);
   const bodies=useRef<(RapierRigidBody|null)[]>([]);
   const shapes=useRef<(RapierCollider|null)[]>([]);
   useEffect(()=>{active.current.refresh=100;},[roadMap]);
@@ -110,7 +126,7 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
     if(!car||!cabin||!headlight||!tail||!ped||!head||!pole||!bulb||!stripe||!legs||!wheels)return;
     const state=useGame.getState();
     if(!state.ready||state.paused)return;
-    const [px,pz]=state.point, cfg=presets[state.quality],dt=Math.min(.045,raw), a=active.current, now=Date.now();
+    const [px,pz]=state.point, cfg=state.trafficEnabled?presets[state.quality]:quiet,dt=Math.min(.045,raw), a=active.current, now=Date.now();
     const playerVehicle=vehicles.find(vehicle=>vehicle.id===state.vehicle);
     const playerBuffer=state.mode==="drive"?Math.max(0,((playerVehicle?.length??4.4)-4.4)*.5):0;
     a.sim+=dt;a.refresh+=dt;
@@ -139,15 +155,15 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
     for(let i=0;i<carCount;i++){
       const actor=carPool.current[i],body=bodies.current[i],shape=shapes.current[i];
       link(actor);
-      if(actor.lane&&overlapsRecovery(actor.x,actor.z,now))actor.lane=null;
+      if(actor.lane&&(overlapsRecovery(actor.x,actor.z,now)||actor.blocked>5))actor.lane=null;
       if(i>=cfg.traffic)actor.lane=null;
       else if(!actor.lane||Math.hypot(actor.x-px,actor.z-pz)>225){
         const pick=i<3?a.onRoad[i*2]:undefined;
         actor.lane=pick??a.cars[Math.floor(random(actor)*a.cars.length)]??null;
-        actor.t=random(actor)*.71;actor.speed=3+random(actor)*4;
+        actor.t=random(actor)*.71;actor.speed=3+random(actor)*4;actor.blocked=0;
         if(actor.lane){
           place(actor,leftHandOffset(actor.lane.road[4],Boolean(actor.lane.road[8])));
-          if(Math.hypot(actor.x-px,actor.z-pz)<14||overlapsRecovery(actor.x,actor.z,now))actor.lane=null;
+          if(Math.hypot(actor.x-px,actor.z-pz)<14||overlapsRecovery(actor.x,actor.z,now)||loader.solidAt(actor.x,actor.y+.45,actor.z))actor.lane=null;
         }
       }
       if(actor.lane){
@@ -167,7 +183,11 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
         for(const other of pedPool.current)if(other.lane)avoid(other.x,other.z,1.12);
         actor.braking=speed<actor.speed-.66||speed<.48;
         actor.speed=T.MathUtils.damp(actor.speed,speed,actor.braking?5.3:1.65,dt);
+        const before={x:actor.x,y:actor.y,z:actor.z,angle:actor.angle,lane:actor.lane,t:actor.t};
         advance(actor,dt,false);
+        if(actor.lane&&Math.hypot(actor.x-px,actor.z-pz)<110&&!visiblePath(actor,before,carClearance,.03,.53)){
+          Object.assign(actor,before);actor.speed=0;actor.braking=true;actor.blocked+=dt;
+        }else actor.blocked=0;
       }
       const {x,y,z,angle,lane}=actor, visible=Boolean(lane), sx=Math.sin(angle),sz=Math.cos(angle);
       const scooter=i%8===5, rickshaw=i%8===1;
@@ -198,10 +218,13 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
       const actor=pedPool.current[i];
       link(actor);
       if(i>=cfg.people){actor.lane=null;actor.crossing=null;}
-      else if(!actor.lane||Math.hypot(actor.x-px,actor.z-pz)>145){
+      else if(!actor.lane||actor.blocked>4||Math.hypot(actor.x-px,actor.z-pz)>145){
         actor.lane=a.walking[Math.floor(random(actor)*a.walking.length)]??null;
-        actor.t=random(actor)*.93;actor.speed=.93+random(actor)*.57;actor.crossing=null;actor.side=i%2?1:-1;
-        if(actor.lane)place(actor,(actor.lane.road[4]*.5+.83)*actor.side);
+        actor.t=random(actor)*.93;actor.speed=.93+random(actor)*.57;actor.crossing=null;actor.side=i%2?1:-1;actor.blocked=0;
+        if(actor.lane){
+          place(actor,(actor.lane.road[4]*.5+.83)*actor.side);
+          if(loader.solidAt(actor.x,actor.y+.55,actor.z))actor.lane=null;
+        }
       }
       const l=actor.lane, j=l?.to;
       const avoid=(range:number)=>carPool.current.some(other=>other.lane&&Math.hypot(actor.x-other.x,actor.z-other.z)<range);
@@ -213,6 +236,7 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
           actor.crossing={x:actor.x,z:actor.z,toX:actor.x-Math.cos(l.angle)*width,toZ:actor.z+Math.sin(l.angle)*width,t:0};
         }
       }
+      const prior={x:actor.x,y:actor.y,z:actor.z,angle:actor.angle,t:actor.t,lane:actor.lane};
       if(actor.crossing){
         const c=actor.crossing;
         c.t=Math.min(1,c.t+1.23*dt/Math.max(1,Math.hypot(c.toX-c.x,c.toZ-c.z)));
@@ -220,6 +244,10 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
         actor.angle=Math.atan2(c.toX-c.x,c.toZ-c.z);stop=false;
         if(c.t===1){actor.crossing=null;actor.lastCross=j?.id??"";actor.side*=-1;}
       }else if(l&&!stop)advance(actor,dt,true);
+      if(actor.lane&&!visiblePath(actor,prior,pedClearance,.025,.77)){
+        Object.assign(actor,prior);
+        actor.crossing=null;actor.blocked+=dt;stop=true;
+      }else actor.blocked=0;
       if(!stop)actor.stride+=dt*8.4;
       const {x,y,z,angle}=actor,bounce=stop?0:Math.sin(actor.stride*2)*.033;
       const visible=Boolean(actor.lane);
@@ -232,6 +260,20 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
         legs.setColorAt(i*4+limb,arm?palettes[(i+3)%palettes.length]:palettes[6]);
         draw(legs,i*4+limb,x+Math.cos(angle)*side+Math.sin(angle)*offset,y+height+bounce,z-Math.sin(angle)*side+Math.cos(angle)*offset,angle,visible,arm?.72:1,arm?.75:1,1,stop?0:swing);
       }
+    }
+    if(a.sim-heardAt.current>.14){
+      heardAt.current=a.sim;
+      const ear=audioWorld.ear;
+      const local=(actor:Actor)=>Math.hypot(actor.x-ear.x,actor.z-ear.z);
+      audioWorld.traffic=carPool.current.filter(actor=>actor.lane&&local(actor)<102).sort((l,r)=>local(l)-local(r)).slice(0,5).map(actor=>{
+        const rise=actor.y+.71;
+        const x=actor.x-ear.x,y=rise-ear.y,z=actor.z-ear.z,distance=Math.hypot(x,y,z)||1;
+        const blocked=Boolean(world.castRay(new rapier.Ray(ear,{x:x/distance,y:y/distance,z:z/distance}),distance,false,rapier.QueryFilterFlags.ONLY_FIXED));
+        return {x:actor.x,y:rise,z:actor.z,vx:Math.sin(actor.angle)*actor.speed,vz:Math.cos(actor.angle)*actor.speed,
+          level:.36+Math.min(1,actor.speed/17)*.64,blocked};
+      });
+      audioWorld.people=pedPool.current.filter(actor=>actor.lane&&local(actor)<36).slice(0,8).map(actor=>
+        ({x:actor.x,y:actor.y+1.1,z:actor.z,vx:0,vz:0,level:.22}));
     }
     a.junctions.forEach((j,i)=>{
       const lane=j.lanes[0], angle=lane.angle, width=lane.road[4]*.57;

@@ -1,4 +1,4 @@
-# Surat Open World 2.0
+# Surat Open World 3.0
 
 Drive, walk, or fly through an original browser-based recreation of Surat, Gujarat. The world starts in Nanpura and uses metre-scale geography for the Tapi River, mapped roads, flyovers, buildings, and parks. Traffic and pedestrians are simulated. The game uses simulated weather by default, with a settings action to copy current Surat conditions from Open-Meteo.
 
@@ -43,6 +43,12 @@ Mission rewards pay virtual credits. Stop near a fuel or repair station to spend
 - **City courier** asks you to collect a parcel and stop at the delivery address.
 - **Landmark hunt** marks a place to reach. Free roaming can also discover nearby places.
 - **Checkpoint run** asks you to reach three destinations in sequence before the timer ends.
+
+### Real Life Mode
+
+Select **Real Life Mode** in the navigation bar to use cockpit driving, slower natural walking, and a measured braking calibration. Existing activities remain available from **Missions**. The city map can search the Nanpura and Dutch Garden business snapshot and display each listing's source and confidence. Corrections are stored locally. Settings includes look sensitivity, separate spatial audio channels, and an option to explore without simulated traffic and pedestrians.
+
+The original city extract remains the geometry fallback. The pilot's map inventory is real-sourced. Its facades and street scenery are still approximations. [Local verification and screenshots](docs/real-life-v3/VERIFICATION.md) · [Capture and reconstruction workflow](docs/real-life-v3/CAPTURE.md)
 
 ## Repository
 
@@ -112,7 +118,7 @@ If Chrome is already installed, run `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`
 
 Import the repository as a Next.js project in Vercel. The supplied [Vercel configuration](vercel.json) installs and builds the app, then serves the bundled map and assets.
 
-Cloudflare R2 and Supabase are optional. Copy [.env.example](.env.example) to `.env.local` to configure them.
+Cloudflare R2 and Supabase are optional. When offloading V3 assets, also copy `public/pilot/` to the corresponding `pilot/` prefix. Copy [.env.example](.env.example) to `.env.local` to configure them.
 
 - **Cloudflare R2.** Upload `public/data/` to a `data/` prefix and upload `public/models/`, `public/garage/`, and `public/audio/` under the corresponding prefixes. Set `NEXT_PUBLIC_CITY_DATA_URL` to the public data-prefix URL and `NEXT_PUBLIC_ASSET_URL` to the origin or prefix containing the other three folders. Apply the [example CORS policy](docs/r2-cors.json) after setting the allowed origins. Run `node scripts/verify-assets.mjs DATA_URL ASSET_URL APP_ORIGIN` to check browser preflight, a PMTiles byte range, the ETag and public cache TTLs. [Cloudflare R2 CORS documentation](https://developers.cloudflare.com/r2/buckets/cors/)
 - **Supabase.** Apply [the database schema](supabase/schema.sql) followed by [the atomic save migration](supabase/merge_progress.sql), enable anonymous Auth, and set the project URL and publishable key. Existing deployments can apply just the migration. Settings then offers **Sync progress**. The anonymous save is tied to its browser session. The wallet and individual vehicle status stay in the local save. [Supabase anonymous Auth](https://supabase.com/docs/guides/auth/auth-anonymous)

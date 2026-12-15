@@ -4,6 +4,7 @@ import { ACESFilmicToneMapping, PCFShadowMap } from "three";
 import { Canvas } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier";
 import { Component, Suspense, useState, type ReactNode } from "react";
+import { fixedStep } from "@/game/collision";
 import { Cinematic } from "./Cinematic";
 import { Player } from "./Player";
 import { Traffic } from "./Traffic";
@@ -36,10 +37,10 @@ export default function Scene({city,loader}: {city:City;loader:ChunkLoader}) {
     <Suspense fallback={null}>
       <Atmosphere/>
       <Cinematic/>
-      <Physics gravity={[0,-9.81,0]} timeStep={1/60} paused={paused} colliders={false}>
+      <Physics gravity={[0,-9.81,0]} timeStep={fixedStep} maxCcdSubsteps={4} numSolverIterations={6} paused={paused} colliders={false}>
         <CityWorld city={city} loader={loader} onSectors={setSectors}/>
         <Player city={city} loader={loader}/>
-        <Traffic chunks={sectors}/>
+        <Traffic chunks={sectors} loader={loader}/>
       </Physics>
     </Suspense>
   </Canvas></SceneBoundary>;

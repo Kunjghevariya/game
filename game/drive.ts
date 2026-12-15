@@ -3,7 +3,7 @@ export type Drivetrain = { gear: number; shiftTime: number; steering: number; rp
 type VehicleLimits = {max:number;power:number;steer:number;id:string};
 type Input = {
   dt:number;forward:number;lateral:number;throttle:number;brake:number;steer:number;handbrake:boolean;
-  grip:number;grounded:boolean;transmission:Transmission;shift:number;condition:number;fuel:number;
+  grip:number;grounded:boolean;transmission:Transmission;shift:number;condition:number;fuel:number;realistic?:boolean;
 };
 
 const ratios=[.195,.335,.49,.665,.835,1];
@@ -43,16 +43,17 @@ export function advanceDrive(state:Drivetrain,spec:VehicleLimits,input:Input) {
   const engineRatio=clamp(Math.abs(forward)/gearTop,.09,1.03);
   const powerBand=.89+.19*Math.sin(Math.PI*engineRatio);
   const drivability=.56+clamp(input.condition,0,100)*.0044;
-  const traction=grounded&&!failsafe?direction*spec.power*engineDemand*(gear<0?.57:1)*powerBand
+  const calibration=input.realistic?.77:1;
+  const traction=grounded&&!failsafe?direction*spec.power*calibration*engineDemand*(gear<0?.57:1)*powerBand
     *Math.max(.04,1-(engineRatio*.86)**3)*drivability*(shiftTime>0?.38:1):0;
   const roadGrip=clamp(input.grip,.37,1);
   const lateralGrip=roadGrip*(handbrake?(bike?.55:.31):1);
   const rolling=.29+Math.abs(forward)*(.056+Math.abs(forward)*.00355);
-  const brakeForce=(brake*16.5+(handbrake?10.8:0)+((failsafe&&throttle>.05)?12:0))*roadGrip;
+  const brakeForce=(brake*(input.realistic?8.1:16.5)+(handbrake?(input.realistic?4.3:10.8):0)+((failsafe&&throttle>.05)?12:0))*roadGrip;
   const predicted=forward+traction*dt;
   const next=clamp(predicted-Math.sign(predicted)*Math.min(Math.abs(predicted),(rolling+brakeForce+(engineDemand<.03?.66:0))*dt),-10,top);
   const atSpeed=Math.abs(next);
-  const steeringLimit=spec.steer*Math.min(1,atSpeed*.31)/(1+atSpeed*.038);
+  const steeringLimit=spec.steer*Math.min(1,atSpeed*.31)/(1+atSpeed*(input.realistic?.083:.038));
   const steer=blend(state.steering,steeringLimit*input.steer*(handbrake?1.22:1)*(grounded?1:.16),7.8,dt);
   const turn=steer*Math.sign(next)*dt;
   const lateralNext=lateral*Math.exp(-(grounded?lateralGrip*5.7:.45)*dt)-turn*next*(1-lateralGrip)*1.28;

@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 async function boot(page:Page) {
   await page.goto("/");
   await expect(page.getByRole("heading",{name:"Explore Surat."})).toBeVisible();
+  await expect(page.locator(".mode-tag .online")).toBeVisible({timeout:40_000});
   await expect(page.getByText("Free roam",{exact:true})).toBeVisible();
 }
 async function accelerate(page:Page) {
@@ -117,24 +118,47 @@ test.describe("touch viewport",()=>{
 });
 
 test("finish a landmark hunt by flying to Dutch Garden and keep the discovery after reload",async({page})=>{
+  test.setTimeout(110_000);
   const nearChunks=new Set<string>();
   page.on("response",r=>{
     if(r.ok()&&r.url().includes("/data/chunks/"))nearChunks.add(r.url());
+  });
+  await page.addInitScript(()=>{
+    const pad={id:"Landmark route test",index:0,mapping:"standard",connected:true,axes:[0,0,0,0],timestamp:0,
+      buttons:Array.from({length:17},()=>({value:0,pressed:false,touched:false}))};
+    Object.defineProperty(navigator,"getGamepads",{value:()=>[pad]});
   });
   await boot(page);
   await page.getByRole("button",{name:/Landmark hunt Discover/}).click();
   await expect(page.locator(".route-hud")).toContainText("Dutch Garden");
   const initial=nearChunks.size;
   await page.keyboard.press("f");
-  await expect(page.getByLabel("Drone altitude",{exact:true})).toBeVisible();
+  const altitude=page.getByLabel("Drone altitude",{exact:true});
+  await expect(altitude).toBeVisible();
   await page.keyboard.down("Shift");
-  await page.keyboard.down("a");
-  await page.waitForTimeout(1230);
-  await page.keyboard.up("a");
-  await page.keyboard.down("w");
-  await expect(page.locator(".mode-tag")).toContainText("Free roam",{timeout:26_000});
-  await page.keyboard.up("w");
+  await page.keyboard.down("Space");
+  await expect.poll(async()=>Number(await altitude.textContent()),{timeout:25_000}).toBeGreaterThan(64);
+  await page.keyboard.up("Space");
+  const platform=await page.evaluate(async()=>{
+    const city=await fetch("/data/city.json").then(response=>response.json());
+    const garden=city.landmarks.find((item:{name:string})=>item.name.toLowerCase()==="dutch garden");
+    return garden.point as [number,number];
+  });
+  await page.waitForFunction(([targetX,targetZ])=>{
+    const node=document.querySelector<HTMLElement>(".place-hud")!;
+    const {worldX,worldZ,worldYaw}=node.dataset;
+    const dx=targetX-Number(worldX),dz=targetZ-Number(worldZ),yaw=Number(worldYaw),distance=Math.hypot(dx,dz);
+    const axes=navigator.getGamepads()[0]!.axes as number[];
+    if(distance<23){axes[0]=0;axes[1]=0;return true;}
+    const axis=(value:number)=>Math.abs(value)<.001?0:-Math.sign(value)*(.19+.81*Math.abs(value));
+    axes[0]=axis((dx*Math.cos(yaw)-dz*Math.sin(yaw))/distance);
+    axes[1]=axis((dx*Math.sin(yaw)+dz*Math.cos(yaw))/distance);
+    return false;
+  },platform,{polling:"raf",timeout:52_000});
   await page.keyboard.up("Shift");
+  await page.keyboard.down("q");
+  await expect(page.locator(".mode-tag")).toContainText("Free roam",{timeout:20_000});
+  await page.keyboard.up("q");
   expect(nearChunks.size).toBeGreaterThan(initial);
   await expect(page.locator(".notice")).toContainText("Landmark hunt completed");
   await page.getByRole("button",{name:"Progress",exact:true}).click();
@@ -266,4 +290,139 @@ test("all seven vehicle assets load and move under their own power",async({page}
     await expect.poll(()=>requested.has(`/models/${id}.glb`)).toBe(true);
   }
   expect(faults).toEqual([]);
+});
+
+test("independent mixer levels persist, mute stays muted, and reset restores defaults",async({page})=>{
+  await boot(page);
+  await page.getByRole("button",{name:"Settings",exact:true}).click();
+  const settings=page.getByRole("dialog",{name:"Settings"});
+  await settings.getByText("Spatial audio mixer",{exact:true}).click();
+  const engine=settings.getByRole("slider",{name:"Engine volume"});
+  const traffic=settings.getByRole("slider",{name:"Traffic volume"});
+  await engine.fill(".26");
+  await traffic.fill(".42");
+  await settings.getByRole("button",{name:"Mute audio"}).click();
+  await boot(page);
+  await page.getByRole("button",{name:"Settings",exact:true}).click();
+  await expect(settings.getByRole("button",{name:"Unmute audio"})).toBeVisible();
+  await settings.getByText("Spatial audio mixer",{exact:true}).click();
+  await expect(engine).toHaveValue("0.26");
+  await expect(traffic).toHaveValue("0.42");
+  await settings.getByRole("button",{name:"Reset audio levels"}).click();
+  await expect(engine).toHaveValue("0.8");
+  await expect(traffic).toHaveValue("0.6");
+});
+
+test("Real Life mode has a cockpit and lets players route to a source-backed business",async({page})=>{
+  await boot(page);
+  await page.getByRole("button",{name:"Real Life Mode",exact:true}).click();
+  await expect(page.locator(".mode-tag")).toContainText("Real Life Mode");
+  await expect(page.getByRole("button",{name:"Real Life Mode",exact:true})).toHaveAttribute("aria-pressed","true");
+  await page.keyboard.press("c");
+  await expect(page.getByText("Cinematic camera",{exact:true})).toBeVisible();
+  await page.keyboard.press("c");
+  await expect(page.getByText("Chase camera",{exact:true})).toBeVisible();
+  await page.keyboard.press("m");
+  const map=page.getByRole("dialog",{name:"City map"});
+  await map.getByRole("textbox",{name:"Search locations"}).fill("Anand Hospital - Surat");
+  await map.getByRole("button",{name:/Anand Hospital - Surat hospital/i}).click();
+  await expect(map.locator(".destination-card")).toContainText("Anand Hospital - Surat");
+  await expect(map.locator(".destination-card")).toContainText(/km by road/i);
+  const evidence=map.getByLabel("Business source details");
+  await expect(evidence).toContainText("Mapped by OpenStreetMap");
+  await expect(evidence).toContainText("Entrance unconfirmed");
+  await evidence.getByRole("button",{name:"Suggest a correction"}).click();
+  await evidence.getByLabel("Correction note").fill("Survey fixture. Recheck the public-side entrance.");
+  await evidence.getByRole("button",{name:"Save locally"}).click();
+  await expect(evidence.getByRole("status")).toContainText("Correction saved on this device");
+  await expect(evidence.getByRole("button",{name:"Route to suggested point"})).toBeVisible();
+});
+
+test("Real Life preview mounts a nearby licensed GLB fixture",async({page})=>{
+  const files=await import("node:fs/promises");
+  const model=await files.readFile("public/models/sports.glb");
+  await page.route("**/pilot/reconstruction/manifest.json",route=>route.fulfill({json:{schema:1,assets:[{
+    id:"synthetic-integration-fixture",type:"glb",url:"fixture.glb",collision:null,footprints:[],
+    center:[-490,174],transform:{translation:[-490,2,174],yaw:0,scale:1},
+    source:{author:"Surat Open World",license:"owned-with-permission",reference:"Bundled original test vehicle"},
+  }]}}));
+  await page.route("**/pilot/reconstruction/fixture.glb",route=>route.fulfill({body:model,contentType:"model/gltf-binary"}));
+  await boot(page);
+  await page.getByRole("button",{name:"Real Life Mode",exact:true}).click();
+  await expect(page.getByText("1 captured models",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Real Life Mode",exact:true}).click();
+  await expect(page.getByText("1 captured models",{exact:true})).toBeHidden();
+});
+
+test("the audio graph produces a signal and the master mute silences its output",async({page})=>{
+  await page.addInitScript(()=>{
+    const create=AudioContext.prototype.createDynamicsCompressor;
+    AudioContext.prototype.createDynamicsCompressor=function(){
+      const compressor=create.call(this);
+      const analyser=this.createAnalyser();analyser.fftSize=256;
+      compressor.connect(analyser);
+      Object.assign(window,{suratAudioLevel:()=>{
+        const data=new Float32Array(analyser.fftSize);
+        analyser.getFloatTimeDomainData(data);
+        return Math.sqrt(data.reduce((sum,value)=>sum+value*value,0)/data.length);
+      }});
+      return compressor;
+    };
+  });
+  await boot(page);
+  await page.keyboard.down("w");
+  const level=()=>page.evaluate(()=>Reflect.get(window,"suratAudioLevel")?.()??0) as Promise<number>;
+  await expect.poll(level).toBeGreaterThan(.001);
+  await page.keyboard.up("w");
+  await page.getByRole("button",{name:"Mute audio",exact:true}).click();
+  await expect.poll(level).toBeLessThan(.00015);
+});
+
+for(const format of ["points","tiles","splat"] as const)test(`Real Life streams a local ${format} fixture`,async({page})=>{
+  const extension={points:"ply",tiles:"json",splat:"splat"}[format];
+  await page.route("**/pilot/reconstruction/manifest.json",route=>route.fulfill({json:{schema:1,assets:[{
+    id:`survey-${format}-fixture`,type:format,url:`fixture.${extension}`,collision:null,footprints:[],
+    center:[-492,174],transform:{translation:[-492,1.2,174],yaw:0,scale:1},
+    source:{author:"Surat Open World",license:"owned-with-permission",reference:"Synthetic integration fixture"},
+  }]}}));
+  if(format==="points")await page.route("**/pilot/reconstruction/fixture.ply",route=>route.fulfill({body:[
+    "ply","format ascii 1.0","element vertex 3","property float x","property float y","property float z",
+    "end_header","0 1 0","1 1 0","0 2 0","",
+  ].join("\n"),contentType:"application/octet-stream"}));
+  if(format==="tiles"){
+    const {readFile}=await import("node:fs/promises");
+    const buffer=await readFile("public/models/sports.glb");
+    await page.route("**/pilot/reconstruction/fixture.json",route=>route.fulfill({json:{asset:{version:"1.1"},geometricError:0,root:{
+      content:{uri:"tile.glb"},boundingVolume:{box:[0,0,0,4,0,0,0,4,0,0,0,4]},geometricError:0,refine:"ADD",
+    }}}));
+    await page.route("**/pilot/reconstruction/tile.glb",route=>route.fulfill({body:buffer,contentType:"model/gltf-binary"}));
+  }
+  if(format==="splat"){
+    const splat=Buffer.alloc(32);
+    [0,1,0,.16,.16,.16].forEach((value,i)=>splat.writeFloatLE(value,i*4));
+    Buffer.from([210,190,90,220,255,128,128,128]).copy(splat,24);
+    await page.route("**/pilot/reconstruction/fixture.splat",route=>route.fulfill({body:splat,contentType:"application/octet-stream"}));
+  }
+  await boot(page);
+  if(format==="splat"){
+    await page.getByRole("button",{name:"Settings",exact:true}).click();
+    const settings=page.getByRole("dialog",{name:"Settings"});
+    await settings.getByRole("button",{name:"High",exact:true}).click();
+    await settings.getByRole("button",{name:"Close dialog"}).click();
+  }
+  await page.getByRole("button",{name:"Real Life Mode",exact:true}).click();
+  await expect(page.getByText("1 captured models",{exact:true})).toBeVisible();
+});
+
+test("quiet exploration turns off simulated traffic and persists the choice",async({page})=>{
+  await boot(page);
+  await page.getByRole("button",{name:"Settings",exact:true}).click();
+  const settings=page.getByRole("dialog",{name:"Settings"});
+  const traffic=settings.getByRole("switch",{name:"Traffic and pedestrians"});
+  await expect(traffic).toHaveAttribute("aria-checked","true");
+  await traffic.click();
+  await settings.getByRole("button",{name:"Close dialog"}).click();
+  await expect(page.getByText("Traffic off",{exact:true})).toBeVisible();
+  await boot(page);
+  await expect(page.getByText("Traffic off",{exact:true})).toBeVisible();
 });
