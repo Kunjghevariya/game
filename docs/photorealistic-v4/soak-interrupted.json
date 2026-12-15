@@ -1,0 +1,336 @@
+{
+  "targetSeconds": 1800,
+  "samples": [
+    {
+      "seconds": 0,
+      "position": [
+        -503.3999938964844,
+        183.8000030517578
+      ],
+      "speed": 0,
+      "heapMiB": 74.65422534942627,
+      "afterGcMiB": 46.43818283081055,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 17,
+        "Framebuffer": 46,
+        "Buffer": 832,
+        "Program": 25,
+        "VertexArray": 220
+      },
+      "fps": 31.950126631599453,
+      "medianMs": 16.699999999999932,
+      "p95Ms": 66.60000000000002,
+      "draws": 0
+    },
+    {
+      "seconds": 32,
+      "position": [
+        -435.38543701171875,
+        126.46800231933594
+      ],
+      "speed": 1,
+      "heapMiB": 61.77188587188721,
+      "afterGcMiB": 48.7544002532959,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 17,
+        "Framebuffer": 46,
+        "Buffer": 909,
+        "Program": 25,
+        "VertexArray": 245
+      },
+      "fps": 60.0022958479278,
+      "medianMs": 16.69999999999891,
+      "p95Ms": 16.700000000004366,
+      "draws": 156
+    },
+    {
+      "seconds": 60,
+      "position": [
+        -363.386962890625,
+        67.82774353027344
+      ],
+      "speed": 0,
+      "heapMiB": 69.87794780731201,
+      "afterGcMiB": 49.48955821990967,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 18,
+        "Framebuffer": 46,
+        "Buffer": 921,
+        "Program": 25,
+        "VertexArray": 251
+      },
+      "fps": 60.002599390587314,
+      "medianMs": 16.69999999999709,
+      "p95Ms": 16.700000000004366,
+      "draws": 155
+    },
+    {
+      "seconds": 90,
+      "position": [
+        -234.78955078125,
+        26.38470458984375
+      ],
+      "speed": 30,
+      "heapMiB": 98.01338958740234,
+      "afterGcMiB": 59.31240749359131,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 18,
+        "Framebuffer": 46,
+        "Buffer": 923,
+        "Program": 25,
+        "VertexArray": 247
+      },
+      "fps": 59.70308199689172,
+      "medianMs": 16.69999999999709,
+      "p95Ms": 16.79999999998836,
+      "draws": 155
+    },
+    {
+      "seconds": 122,
+      "position": [
+        -162.8319854736328,
+        11.070871353149414
+      ],
+      "speed": 0,
+      "heapMiB": 86.31450748443604,
+      "afterGcMiB": 59.88739776611328,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 20,
+        "Framebuffer": 82,
+        "Buffer": 923,
+        "Program": 39,
+        "VertexArray": 381
+      },
+      "fps": 59.75479183299602,
+      "medianMs": 16.69999999999709,
+      "p95Ms": 16.70000000001164,
+      "draws": 154
+    },
+    {
+      "seconds": 150,
+      "position": [
+        -162.20904541015625,
+        10.664680480957031
+      ],
+      "speed": 0,
+      "heapMiB": 64.58417797088623,
+      "afterGcMiB": 60.233638763427734,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 20,
+        "Framebuffer": 82,
+        "Buffer": 923,
+        "Program": 39,
+        "VertexArray": 391
+      },
+      "fps": 60.002539406141736,
+      "medianMs": 16.699999999982538,
+      "p95Ms": 16.79999999998836,
+      "draws": 154
+    }
+  ],
+  "sectors": [
+    "-2_0",
+    "-1_0"
+  ],
+  "meters": 407.2146845687914,
+  "movingSeconds": 52.679944999999975,
+  "resets": 0,
+  "recoveries": 5,
+  "errors": [
+    "No legal route found after replanning the tour"
+  ],
+  "traffic": true,
+  "tour": {
+    "completed": [],
+    "recoveries": [
+      {
+        "x": -433.2026062011719,
+        "z": 125.78990173339844,
+        "edge": 49262,
+        "offset": 0.08427660513925,
+        "remaining": 1003.6666728711131,
+        "yaw": 2.2860307323191926,
+        "leader": null,
+        "passing": false,
+        "gear": "1",
+        "nearby": [
+          {
+            "x": -447.7,
+            "z": 138.5,
+            "y": 0.5,
+            "speed": 0,
+            "yaw": 2.285
+          },
+          {
+            "x": -440.4,
+            "z": 132.2,
+            "y": 0.5,
+            "speed": 0,
+            "yaw": 2.285
+          },
+          {
+            "x": -444.1,
+            "z": 135.3,
+            "y": 0.5,
+            "speed": 0,
+            "yaw": 2.285
+          },
+          {
+            "x": -436.8,
+            "z": 129,
+            "y": 0.5,
+            "speed": 0,
+            "yaw": 2.284
+          }
+        ]
+      },
+      {
+        "x": -363.32769775390625,
+        "z": 67.91182708740234,
+        "edge": 49266,
+        "offset": 0.06355138231587461,
+        "remaining": 912.8796798452499,
+        "yaw": 2.2033047665094987,
+        "leader": null,
+        "passing": false,
+        "gear": "1",
+        "nearby": [
+          {
+            "x": -379,
+            "z": 79.1,
+            "y": 0.5,
+            "speed": 0,
+            "yaw": 2.196
+          },
+          {
+            "x": -382.7,
+            "z": 82.2,
+            "y": 0.5,
+            "speed": 0,
+            "yaw": 2.282
+          },
+          {
+            "x": -371.2,
+            "z": 73.5,
+            "y": 0.5,
+            "speed": 0,
+            "yaw": 2.196
+          },
+          {
+            "x": -375.1,
+            "z": 76.3,
+            "y": 0.5,
+            "speed": 0,
+            "yaw": 2.196
+          },
+          {
+            "x": -367.3,
+            "z": 70.7,
+            "y": 0.5,
+            "speed": 0,
+            "yaw": 2.196
+          }
+        ]
+      },
+      {
+        "x": -162.2337646484375,
+        "z": 10.487131118774414,
+        "edge": 47540,
+        "offset": 0.15609237285614766,
+        "remaining": 696.5074424683835,
+        "yaw": 2.171081500873156,
+        "leader": null,
+        "passing": false,
+        "gear": "1",
+        "nearby": [
+          {
+            "x": -165,
+            "z": 37.9,
+            "y": 0.5,
+            "speed": 5.4,
+            "yaw": 0.268
+          },
+          {
+            "x": -166.6,
+            "z": 12.6,
+            "y": 0.5,
+            "speed": 0,
+            "yaw": 2.113
+          }
+        ]
+      },
+      {
+        "x": -162.15676879882812,
+        "z": 10.604573249816895,
+        "edge": 47540,
+        "offset": 0.29642229426339606,
+        "remaining": 696.5021012926037,
+        "yaw": 2.201279914824718,
+        "leader": null,
+        "passing": false,
+        "gear": "1",
+        "nearby": [
+          {
+            "x": -166.6,
+            "z": 12.6,
+            "y": 0.5,
+            "speed": 0,
+            "yaw": 2.113
+          },
+          {
+            "x": -170.7,
+            "z": 15.1,
+            "y": 0.5,
+            "speed": 0,
+            "yaw": 2.113
+          }
+        ]
+      },
+      {
+        "x": -162.26136779785156,
+        "z": 10.736721992492676,
+        "edge": 47540,
+        "offset": 0.35563231558591263,
+        "remaining": 696.6598936059858,
+        "yaw": 2.561348972005788,
+        "leader": null,
+        "passing": false,
+        "gear": "1",
+        "nearby": [
+          {
+            "x": -166.6,
+            "z": 12.6,
+            "y": 0.5,
+            "speed": 0,
+            "yaw": 2.113
+          },
+          {
+            "x": -191.9,
+            "z": 14.9,
+            "y": 0.5,
+            "speed": 0,
+            "yaw": 1.158
+          },
+          {
+            "x": -170.7,
+            "z": 15.1,
+            "y": 0.5,
+            "speed": 0,
+            "yaw": 2.113
+          }
+        ]
+      }
+    ]
+  },
+  "actualSeconds": 164.07274758300002,
+  "distanceFromStart": 382.60567592587466,
+  "chunkRequests": 30,
+  "sectorMedianMs": 6.908,
+  "sectorP95Ms": 91.811
+}
