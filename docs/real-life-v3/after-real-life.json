@@ -1,0 +1,57 @@
+{
+  "url": "http://localhost:3140",
+  "quality": "High",
+  "realLife": true,
+  "viewport": "1440x900",
+  "readyMs": 1648,
+  "initialBytes": 2039018,
+  "day": {
+    "fps": 60,
+    "medianMs": 16.69999999999891,
+    "p95Ms": 16.799999999999272,
+    "drawsMedian": 186,
+    "drawsP95": 264,
+    "heapMiB": 125.43398571014404,
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+    "drawingBuffer": [
+      1041,
+      566
+    ],
+    "webglResources": {
+      "Texture": 23,
+      "Framebuffer": 84,
+      "Buffer": 1253,
+      "Program": 28,
+      "VertexArray": 548,
+      "Renderbuffer": 1
+    },
+    "sectors": 25,
+    "sectorMedianMs": 5.9000000059604645,
+    "sectorP95Ms": 9.700000002980232
+  },
+  "monsoon": {
+    "fps": 60,
+    "medianMs": 16.69999999999891,
+    "p95Ms": 16.799999999999272,
+    "drawsMedian": 169,
+    "drawsP95": 251,
+    "heapMiB": 106.67089557647705,
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+    "drawingBuffer": [
+      1041,
+      566
+    ],
+    "webglResources": {
+      "Texture": 25,
+      "Framebuffer": 120,
+      "Buffer": 1262,
+      "Program": 29,
+      "VertexArray": 551,
+      "Renderbuffer": 1
+    },
+    "sectors": 25,
+    "sectorMedianMs": 5.9000000059604645,
+    "sectorP95Ms": 9.700000002980232
+  },
+  "errors": []
+}
