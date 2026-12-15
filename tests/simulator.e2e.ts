@@ -364,6 +364,14 @@ test("Real Life preview mounts a nearby licensed GLB fixture",async({page})=>{
 
 test("the audio graph produces a signal and the master mute silences its output",async({page})=>{
   await page.addInitScript(()=>{
+    const NativeContext=window.AudioContext;
+    if("setSinkId" in NativeContext.prototype){
+      window.AudioContext=new Proxy(NativeContext,{
+        construct(Context,[options]){
+          return Reflect.construct(Context,[{...options,sinkId:{type:"none"}}]);
+        },
+      });
+    }
     const create=AudioContext.prototype.createDynamicsCompressor;
     AudioContext.prototype.createDynamicsCompressor=function(){
       const compressor=create.call(this);
