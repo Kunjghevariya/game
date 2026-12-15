@@ -1,7 +1,7 @@
 "use client";
 
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as T from "three";
 import { useGame } from "@/game/store";
 
@@ -46,6 +46,7 @@ export function Cinematic():null{
   const {gl,scene,camera}=useThree();
   const quality=useGame(state=>state.quality);
   const enabled=useGame(state=>state.cinematicFx);
+  const captured=useRef(0);
   const pipeline=useMemo(()=>{
     const target=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType)});
     const geometry=new T.PlaneGeometry(2,2);
@@ -61,19 +62,31 @@ export function Cinematic():null{
   useFrame(()=>{
     if(!enabled||quality==="Low"||quality==="Medium"||!gl.extensions.has("EXT_color_buffer_float")){
       gl.render(scene,camera);
-      return;
+    }else{
+      const {target,output,ortho,shader,dims}=pipeline;
+      gl.getDrawingBufferSize(dims);
+      if(target.width!==dims.x||target.height!==dims.y)target.setSize(dims.x,dims.y);
+      shader.uniforms.pixel.value.set(1/dims.x,1/dims.y);
+      shader.uniforms.farZ.value=camera.far;
+      shader.uniforms.nearZ.value=camera.near;
+      shader.uniforms.strength.value=quality==="Ultra"?.78:.59;
+      gl.setRenderTarget(target);
+      gl.render(scene,camera);
+      gl.setRenderTarget(null);
+      gl.render(output,ortho);
     }
-    const {target,output,ortho,shader,dims}=pipeline;
-    gl.getDrawingBufferSize(dims);
-    if(target.width!==dims.x||target.height!==dims.y)target.setSize(dims.x,dims.y);
-    shader.uniforms.pixel.value.set(1/dims.x,1/dims.y);
-    shader.uniforms.farZ.value=camera.far;
-    shader.uniforms.nearZ.value=camera.near;
-    shader.uniforms.strength.value=quality==="Ultra"?.78:.59;
-    gl.setRenderTarget(target);
-    gl.render(scene,camera);
-    gl.setRenderTarget(null);
-    gl.render(output,ortho);
+    const {captureVersion,photo}=useGame.getState();
+    if(photo&&captureVersion!==captured.current){
+      captured.current=captureVersion;
+      gl.domElement.toBlob(blob=>{
+        if(!blob)return;
+        const url=URL.createObjectURL(blob);
+        const link=document.createElement("a");
+        link.href=url;link.download=`surat-photo-${captureVersion}.png`;
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),8000);
+      },"image/png");
+    }
   },1);
   return null;
 }

@@ -102,6 +102,7 @@ function shopSigns() {
     ["ચા ઘર","CHAI HOUSE","#77533d"],["સુરત કાપડ","SURAT TEXTILES","#2c5d67"],
     ["નાસ્તો","SNACKS","#995a47"],["ફળ બજાર","FRUIT MARKET","#526447"],
   ];
+  function draw(){
   for(let i=0;i<labels.length;i++){
     const [local,en,background]=labels[i],x=i*256;
     g.fillStyle=background;g.fillRect(x,0,256,64);
@@ -109,7 +110,10 @@ function shopSigns() {
     g.textAlign="center";g.textBaseline="middle";g.font='600 28px "Noto Sans Gujarati","Gujarati Sangam MN",sans-serif';g.fillText(local,x+128,23);
     g.font="600 13px Arial";g.fillText(en,x+128,49);
   }
+  }
+  draw();
   const result=texture(canvas);result.wrapS=result.wrapT=T.ClampToEdgeWrapping;
+  if(document.fonts)void document.fonts.load('600 28px "Noto Sans Gujarati"',"ચા ઘર").then(()=>{draw();result.needsUpdate=true;},()=>{});
   return result;
 }
 export function streetArt(){

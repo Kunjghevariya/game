@@ -19,13 +19,14 @@ export class ChunkLoader {
       entry.chunk=chunk;
       return chunk;
     }).catch(error=>{
-      this.cache.delete(id);
+      if(this.cache.get(id)===entry)this.cache.delete(id);
       throw error;
     })};
     this.cache.set(id,entry);
-    for (const [old, value] of this.cache) {
-      if (this.cache.size <= 94) break;
-      if (value.chunk) this.cache.delete(old);
+    while(this.cache.size>94){
+      const oldest=this.cache.keys().next();
+      if(oldest.done)break;
+      this.cache.delete(oldest.value);
     }
     return entry.promise;
   }

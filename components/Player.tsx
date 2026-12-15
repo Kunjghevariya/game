@@ -10,7 +10,9 @@ import type { ChunkLoader } from "@/game/chunks";
 import { projectOnRoad, type City } from "@/game/geo";
 import { look, pressed } from "@/game/input";
 import { advanceDrive, drivetrain, impactDamage, rideHeight, suspensionVelocity } from "@/game/drive";
+import { pad } from "@/game/gamepad";
 import { Rider } from "./Rider";
+import { roomFloor, serviceSites } from "@/game/services";
 import { announce, useGame, vehicles, type Vehicle } from "@/game/store";
 
 const assetRoot=(process.env.NEXT_PUBLIC_ASSET_URL||"").replace(/\/$/,"");
@@ -65,6 +67,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
   const {camera,gl}=useThree();
   const {world,rapier}=useRapier();
   const [x,z,heading]=city.spawn;
+  const sites=useMemo(()=>serviceSites(city),[city]);
   const vehicle=useGame(s=>s.vehicle);
   const spec=vehicles.find(car=>car.id===vehicle)!;
   const bike=spec.id==="motorcycle"||spec.id==="scooter";
@@ -92,7 +95,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
   useEffect(()=>{
     const element=gl.domElement;
     const down=(e:PointerEvent)=>{
-      if(e.button!==0||useGame.getState().paused)return;
+      if(e.button!==0||(useGame.getState().paused&&!useGame.getState().photo))return;
       drag.current=e.pointerId;element.setPointerCapture(e.pointerId);
     };
     const move=(e:PointerEvent)=>{if(drag.current===e.pointerId){look.x+=e.movementX;look.y+=e.movementY;}};
@@ -131,6 +134,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
 
     if(game.resetVersion!==s.reset){
       s.reset=game.resetVersion;
+      useGame.setState({interior:null});
       restore(x,z,heading,groundAt(x,z,20,target));
       announce("Returned to the starting point");
     }
@@ -163,6 +167,22 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
           useGame.setState({mode:"walk",camera:"Chase"});
         }
       }else if(game.mode==="walk"){
+        const currentInterior=game.interior;
+        if(currentInterior){
+          const [tx,tz]=currentInterior.point;
+          s.foot.set(tx,groundAt(tx,tz,20,target)+.87,tz);
+          avatar.setTranslation(s.foot,true);s.walkY=0;
+          useGame.setState({interior:null});
+          return;
+        }
+        const site=sites.find(candidate=>candidate.indoor&&Math.hypot(candidate.point[0]-s.foot.x,candidate.point[1]-s.foot.z)<5.7);
+        if(site){
+          s.foot.set(site.point[0],roomFloor+.86,site.point[1]+2.5);
+          avatar.setTranslation(s.foot,true);s.walkY=0;s.footYaw=Math.PI;s.lookYaw=0;
+          useGame.setState({interior:site,camera:"Cockpit"});
+          announce(site.name);
+          return;
+        }
         const p=target.translation();
         if(Math.hypot(p.x-s.foot.x,p.z-s.foot.z)<=5)useGame.setState({mode:"drive",camera:"Chase"});
         else announce("Move closer to your vehicle to enter");
@@ -183,9 +203,9 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       s.lookYaw=0;s.lookPitch=0;s.mode=mode;
     }
 
-    const ahead=Number(pressed("KeyW","ArrowUp"))-Number(pressed("KeyS","ArrowDown"));
-    const steer=Number(pressed("KeyA","ArrowLeft"))-Number(pressed("KeyD","ArrowRight"));
-    const hand=pressed("Space");
+    const ahead=clamp(Number(pressed("KeyW","ArrowUp"))-Number(pressed("KeyS","ArrowDown"))+pad.move,-1,1);
+    const steer=clamp(Number(pressed("KeyA","ArrowLeft"))-Number(pressed("KeyD","ArrowRight"))+pad.steering,-1,1);
+    const hand=pressed("Space") || pad.jump;
     const p=target.translation(), velocity=target.linvel();
     if(mode==="drive") {
       const [minX,minZ,maxX,maxZ]=city.bounds;
@@ -200,7 +220,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       const gap=p.y-ground;
       s.ground=ground;
       const grip=game.weather==="Monsoon"?.60:game.weather==="Rain"?.78:1;
-      const throttle=Number(pressed("KeyW","ArrowUp")), brake=Number(pressed("KeyS","ArrowDown"));
+      const throttle=Math.max(Number(pressed("KeyW","ArrowUp")),pad.throttle), brake=Math.max(Number(pressed("KeyS","ArrowDown")),pad.brake);
       const result=advanceDrive(s.engine,spec,{
         dt,forward,lateral,throttle,brake,steer,handbrake:hand,grip,grounded:gap<ride+.44,
         transmission:game.transmission,shift:look.shift,condition:game.condition,fuel:game.fuel,
@@ -242,7 +262,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     }else{
       s.go=0;s.slip=0;s.driveLoad=0;s.braking=false;
       const direction=s.footYaw+s.lookYaw;
-      const run=pressed("ShiftLeft","ShiftRight");
+      const run=pressed("ShiftLeft","ShiftRight")||pad.sprint;
       const side = steer;
       const norm=Math.max(1,Math.hypot(ahead,side));
       const mx=(Math.sin(direction)*ahead+Math.cos(direction)*side)/norm;
@@ -257,7 +277,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
         controller.computeColliderMovement(capsule.current,{x:mx*speed*dt,y:s.walkY*dt,z:mz*speed*dt});
         const shift=controller.computedMovement();
         s.foot.set(clamp(s.foot.x+shift.x,city.bounds[0]+4,city.bounds[2]-4),s.foot.y+shift.y,clamp(s.foot.z+shift.z,city.bounds[1]+4,city.bounds[3]-4));
-        if (loader.wet(s.foot.x,s.foot.z)&&s.foot.y<.96) {s.foot.set(x,.88,z);announce("Returned to shore");}
+        if (!game.interior&&loader.wet(s.foot.x,s.foot.z)&&s.foot.y<.96) {s.foot.set(x,.88,z);announce("Returned to shore");}
         avatar.setNextKinematicTranslation(s.foot);
         if(controller.computedGrounded()&&s.walkY<0)s.walkY=0;
         if(ahead||side){
@@ -266,7 +286,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
         }
       }else{
         const droneSpeed=run?42:23;
-        const altitude=Number(hand)-Number(pressed("KeyQ","ControlLeft"));
+        const altitude=Number(hand)-Number(pressed("KeyQ","ControlLeft")||pad.descend);
         const nextX=clamp(s.drone.x+mx*dt*droneSpeed,city.bounds[0]+4,city.bounds[2]-4);
         const nextZ=clamp(s.drone.z+mz*dt*droneSpeed,city.bounds[1]+4,city.bounds[3]-4);
         const ground=groundAt(nextX,nextZ,250,target);
@@ -279,7 +299,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     const target=car.current, avatar=body.current, s=state.current, game=useGame.getState();
     if(!target||!avatar)return;
     const mode=game.mode;
-    if(!game.paused){
+    if(!game.paused || game.photo){
       s.lookYaw=wrap(s.lookYaw-look.x*.0046);
       s.lookPitch=clamp(s.lookPitch+look.y*.004,-.83,.60);
     }
@@ -300,7 +320,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
           if(arm)arm.rotation.z=s.steerAngle*side*.29;
         }
       }
-      carArt.current.visible=mode!=="drive"||game.camera!=="Cockpit";
+      carArt.current.visible=mode!=="drive"||game.camera!=="Cockpit"||game.photo;
       if(!game.paused)s.wheel+=s.go*dt/spec.wheel;
       for(let i=0;i<4;i++){
         const wheel=carArt.current.getObjectByName(`wheel-${i}`);
@@ -309,8 +329,8 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     }
     if(walker.current){
       walker.current.position.copy(s.foot).y-=.82;
-      walker.current.visible=mode==="walk"&&game.camera!=="Cockpit";
-      const moving=pressed("KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight");
+      walker.current.visible=mode==="walk"&&(game.camera!=="Cockpit"||game.photo);
+      const moving=pressed("KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight")||Math.abs(pad.steering)+Math.abs(pad.move)>.05;
       const rhythm=clock.elapsedTime*(pressed("ShiftLeft","ShiftRight")?13:7.5);
       if(!game.paused)for(const side of [-1,1]){
         const leg=walker.current.getObjectByName(`leg-${side}`),arm=walker.current.getObjectByName(`arm-${side}`);
@@ -341,7 +361,10 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     if(brakeLights.current)brakeLights.current.visible=mode==="drive"&&s.braking;
 
     const desired=position.clone(), focus=position.clone();
-    if(game.camera==="Cockpit") {
+    if(game.photo){
+      desired.addScaledVector(f,-(6.3+game.focusDepth)).y+=2.65+s.lookPitch*(8+game.focusDepth);
+      focus.y+=.71;
+    }else if(game.camera==="Cockpit") {
       const y=mode==="drive"?spec.height*.65:.65;
       desired.y+=y;
       if(mode==="drive")desired.addScaledVector(f,spec.length*.15);
@@ -359,7 +382,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       focus.addScaledVector(f,mode==="drive"?8.5:mode==="walk"?1.5:11);
       focus.y+=mode==="drive"?1.12:mode==="walk"?.55:-2.0;
     }
-    if(game.camera!=="Cockpit"&&game.ready){
+    if((game.camera!=="Cockpit"||game.photo)&&game.ready){
       const anchor=position.clone();anchor.y+=.67;
       const offset=desired.clone().sub(anchor), distance=offset.length();
       offset.normalize();
@@ -367,7 +390,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       if(hit&&hit.timeOfImpact>.3)desired.copy(anchor).addScaledVector(offset,Math.max(.55,hit.timeOfImpact-.26));
     }
     if(!s.initialized){camera.position.copy(desired);s.focus.copy(focus);s.initialized=true;}
-    if(!game.paused||!game.ready) {
+    if(!game.paused||!game.ready||game.photo) {
       const factor=1-Math.exp(-dt*(game.camera==="Cockpit"?18:8));
       camera.position.lerp(desired,factor);s.focus.lerp(focus,factor);camera.lookAt(s.focus);
     }
@@ -379,7 +402,8 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       const hourTick=clock.elapsedTime-s.hourTick;s.hourTick=clock.elapsedTime;
       const gear=mode!=="drive"?"N":s.engine.gear===-1?"R":s.engine.gear===0||(kmh<2&&!s.driveLoad&&game.transmission==="Automatic")?"N":String(s.engine.gear);
       const fuel=mode==="drive"&&!game.paused?Math.max(0,game.fuel-Math.min(.25,hourTick)*(.003+s.driveLoad*.026+Math.abs(s.go)*.0004)):game.fuel;
-      useGame.setState({
+      const nearService=sites.find(site=>Math.hypot(position.x-site.point[0],position.z-site.point[1])<16)??null;
+      useGame.setState({nearService,
         point:[position.x,position.z],speed:kmh,rpm:mode==="drive"?s.engine.rpm:0,fuel,slip:s.slip,driveLoad:s.driveLoad,braking:s.braking,
         yaw,gear,altitude:Math.max(0,Math.round(position.y)),
         hour:game.timeRunning&&!game.paused?(game.hour+Math.min(.25,hourTick)*.006)%24:game.hour,

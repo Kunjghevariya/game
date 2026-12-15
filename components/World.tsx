@@ -9,6 +9,7 @@ import { chunkAt, insidePolygon, projectOnRoad, type Chunk, type City, type Poin
 import { announce, presets, useGame } from "@/game/store";
 import { hdrEnvironments, randomFor as rng, streetArt } from "./WorldArt";
 import { LandmarkScenery } from "./Landmarks";
+import { ServiceScenery } from "./ServiceScenery";
 
 type Vertex = [number,number,number];
 class Batch {
@@ -87,7 +88,7 @@ function Instances({items,kind,castShadow=false,leaves}: {items:Instance[];kind:
 const flatMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.95,side:T.DoubleSide});
 const markMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.90,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1});
 const bulbMaterial=new T.MeshStandardMaterial({color:"#d2b19a",emissive:"#ffbc75",emissiveIntensity:.3,roughness:.48});
-const routeMaterial=new T.MeshBasicMaterial({color:"#c190ff",transparent:true,opacity:.59,depthWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4});
+const routeMaterial=new T.MeshBasicMaterial({color:"#8edbb9",transparent:true,opacity:.59,depthWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4});
 const waterMaterial=new T.ShaderMaterial({
   side:T.DoubleSide,
   uniforms:{time:{value:0}, day:{value:1},sun:{value:new T.Vector3(.5,.24,-.75)},golden:{value:0}, rain:{value:0}},
@@ -347,6 +348,7 @@ export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader
     <mesh geometry={navGeometry} material={routeMaterial}/>
     <StreetLightPool sectors={sectors}/>
     <LandmarkScenery city={city}/>
+    <ServiceScenery city={city}/>
     <RigidBody type="fixed" colliders="cuboid"><mesh position={[0,-.32,0]} receiveShadow>
       <boxGeometry args={[22000,.36,22000]}/><meshStandardMaterial map={ground} roughness={.96}/>
     </mesh></RigidBody>

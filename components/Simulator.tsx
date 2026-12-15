@@ -5,16 +5,21 @@ import Image from "next/image";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, AudioLines, Camera, CarFront, Check,
-  ChevronRight, CloudFog, CloudRain, Compass, Crosshair, Drone, Flag, Footprints, Gamepad2, Flashlight,
+  ChevronRight, CloudFog, CloudRain, Compass, Crosshair, Drone, Flag, Footprints, Gamepad2, Flashlight, Fuel, Menu, Wrench, CornerUpLeft, CornerUpRight,
   Map, MapPin, Maximize, Minimize, Navigation, Package, Pause, Play, RotateCcw, Search,
   Settings, Sun, Timer, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkLoader } from "@/game/chunks";
 import { dataRoot, toLonLat, type City, type Landmark } from "@/game/geo";
 import { act, attachInput, keys, toggleDrone } from "@/game/input";
+import { useLocale } from "@/game/locale";
+import { watchGamepad } from "@/game/gamepad";
+import { nextInstruction } from "@/game/gps-instructions";
+import { rewards } from "@/game/services";
+import { LoadingSurat, PhotoBar, ServicePanel, WeatherSync } from "./Extras";
 import { distance, landmarksFor } from "@/game/navigation";
 import { cancelMission, missionName, setDestination, startMission, useGameAudio, useSession } from "@/game/session";
-import { announce, chooseVehicle, cycleCamera, presets, toggleOverlay, useGame, vehicles, type Quality, type Vehicle } from "@/game/store";
+import { announce, chooseVehicle, cycleCamera, presets, setPhoto, toggleOverlay, useGame, vehicles, type Quality, type Vehicle } from "@/game/store";
 
 const Scene = dynamic(() => import("./Scene"), { ssr: false });
 const CityMap = dynamic(() => import("./CityMap"), { ssr: false });
@@ -31,7 +36,7 @@ const staticControls=[
   ["W A S D","Move / drive"],["Space","Brake / jump"],["E","Enter / exit"],["C","Camera"],["M","Map"],
 ];
 const expandedControls=[
-  ...staticControls,["Shift","Sprint / boost drone"],["H","Horn"],["L","Headlights"],["Z / X","Indicators"],["F","Drone"],["Q","Descend in drone"],["R","Reset to start"],["Esc","Pause"],["Drag","Look around"],
+  ...staticControls,["Shift","Sprint / boost drone"],["H","Horn"],["L","Headlights"],["Z / X","Indicators"],["F","Drone"],["Q","Descend in drone"],["R","Reset to start"],["Esc","Pause"],["Drag","Look around"],["G","Services"],["P","Photo mode"],[", / .","Transmission"],
 ];
 
 function clockLabel(hour:number) {
@@ -40,9 +45,10 @@ function clockLabel(hour:number) {
 }
 
 function Brand() {
+  const t=useLocale();
   return <div className="brand">
     <div className="brand-icon"><Compass size={22} strokeWidth={1.8}/></div>
-    <div><strong>SURAT</strong><span>OPEN WORLD</span></div>
+    <div><strong>{t("SURAT")}</strong><span>{t("OPEN WORLD")}</span></div>
   </div>;
 }
 
@@ -51,39 +57,44 @@ function Shortcut({code,children}:{code:string;children:ReactNode}) {
 }
 
 function VehicleButton({vehicle,active,featured=false,onClick}: {vehicle:Vehicle;active:boolean;featured?:boolean;onClick:()=>void}) {
-  return <button type="button" className={`vehicle-card ${active?"selected":""} ${featured?"featured":""}`} style={{"--vehicle":vehicle.accent} as CSSProperties} aria-label={`Select ${vehicle.name}, ${vehicle.type}`} aria-pressed={active} onClick={onClick}>
+  const t=useLocale();
+  return <button type="button" className={`vehicle-card ${active?"selected":""} ${featured?"featured":""}`} style={{"--vehicle":vehicle.accent} as CSSProperties} aria-label={`${t("Select")} ${vehicle.name}, ${t(vehicle.type)}`} aria-pressed={active} onClick={onClick}>
     <div className="vehicle-art">
       <Image unoptimized src={`${assetRoot}/garage/${vehicle.id}.webp`} alt="" fill sizes="(max-width: 850px) 210px, 270px" draggable={false}/>
     </div>
-    <div className="vehicle-details"><div><small>{vehicle.type}</small><strong>{vehicle.name}</strong></div>
-      {active?<span className="equipped"><Check size={11}/> Selected</span>:<ArrowUpRight size={16} className="vehicle-arrow"/>}
+    <div className="vehicle-details"><div><small>{t(vehicle.type)}</small><strong>{vehicle.name}</strong></div>
+      {active?<span className="equipped"><Check size={11}/> {t("Selected")}</span>:<ArrowUpRight size={16} className="vehicle-arrow"/>}
     </div>
   </button>;
 }
 
 function Garage({section}:{section:"garage"|"activities"}) {
+  const t=useLocale();
   const [tab,setTab]=useState(section);
-  const active=useGame(s=>s.vehicle),progress=useGame(s=>s.progress);
+  const active=useGame(s=>s.vehicle),progress=useGame(s=>s.progress),credits=useGame(s=>s.garage.balance);
   useEffect(()=>setTab(section),[section]);
-  return <aside className="garage panel" aria-label="Garage">
+  return <aside className="garage panel" aria-label={t("Garage")}>
     <div className="garage-head">
-      <div className="section-icon"><CarFront size={19}/></div><div><h2>Garage</h2><p>Choose your ride</p></div>
-      <span className="count">{vehicles.length} vehicles</span>
+      <div className="section-icon"><CarFront size={19}/></div><div><h2>{t("Garage")}</h2><p>{t("Choose your ride")}</p></div>
+      <span className="count">{vehicles.length} {t("vehicles")}</span>
     </div>
     <div className="garage-tabs">
-      <button type="button" className={tab==="garage"?"tab active":"tab"} onClick={()=>setTab("garage")}>Vehicles</button>
-      <button type="button" className={tab==="activities"?"tab active":"tab"} onClick={()=>setTab("activities")}>Progress</button>
+      <button type="button" className={tab==="garage"?"tab active":"tab"} onClick={()=>setTab("garage")}>{t("Vehicles")}</button>
+      <button type="button" className={tab==="activities"?"tab active":"tab"} onClick={()=>setTab("activities")}>{t("Progress")}</button>
     </div>
     {tab==="garage"?<div className="garage-list">
       {vehicles.map((vehicle,index)=><VehicleButton vehicle={vehicle} active={vehicle.id===active} featured={index===0} key={vehicle.id} onClick={()=>chooseVehicle(vehicle.id)}/>)}
     </div>:<div className="progress-list">
-      <div className="summary-row"><MapPin size={19}/><span>Landmarks discovered</span><strong>{progress.discovered.length}</strong></div>
-      <div className="summary-row"><Flag size={19}/><span>Missions completed</span><strong>{progress.completed}</strong></div>
+      <div className="summary-row"><Fuel size={19}/><span>{t("Credits")}</span><strong>{credits}</strong></div>
+      <div className="summary-row"><MapPin size={19}/><span>{t("Landmarks discovered")}</span><strong>{progress.discovered.length}</strong></div>
+      <div className="summary-row"><Flag size={19}/><span>{t("Missions completed")}</span><strong>{progress.completed}</strong></div>
     </div>}
   </aside>;
 }
 
 function Speedometer() {
+  const t=useLocale();
+  const fuel=useGame(s=>s.fuel),condition=useGame(s=>s.condition);
   const mode=useGame(s=>s.mode),speed=useGame(s=>s.speed),gear=useGame(s=>s.gear),altitude=useGame(s=>s.altitude);
   const rpm=useGame(s=>s.rpm),vehicleId=useGame(s=>s.vehicle);
   const headlight=useGame(s=>s.headlights),indicator=useGame(s=>s.indicator);
@@ -94,35 +105,46 @@ function Speedometer() {
   return <div className="speedometer" style={{"--fill":`${fill}deg`,"--rpm":`${Math.round(rpm*100)}%`} as CSSProperties}>
     <div className="speed-arc" aria-hidden="true"/><div className="speed-ticks" aria-hidden="true"/>
     <div className="speed-read">
-      {value!==null?<output aria-label={mode==="drive"?"Speed in kilometres per hour":"Drone altitude"}>{String(value).padStart(2,"0")}</output>:<Footprints size={37}/>}
-      <span>{unit}</span>
-      {mode==="drive"&&<div className="gear-tray"><ArrowLeft size={13} className={indicator===-1?"instrument-on flash":""}/><output aria-label="Gear" className="gear">{gear}</output><ArrowRight size={13} className={indicator===1?"instrument-on flash":""}/></div>}
+      {value!==null?<output aria-label={t(mode==="drive"?"Speed in kilometres per hour":"Drone altitude")}>{String(value).padStart(2,"0")}</output>:<Footprints size={37}/>}
+      <span>{t(unit)}</span>
+      {mode==="drive"&&<div className="gear-tray"><ArrowLeft size={13} className={indicator===-1?"instrument-on flash":""}/><output aria-label={t("Gear")} className="gear">{gear}</output><ArrowRight size={13} className={indicator===1?"instrument-on flash":""}/></div>}
     </div>
-    {mode==="drive"&&<div className="instrument-lights"><AudioLines size={12}/><span/><Flashlight className={headlight?"instrument-on":""} size={14}/></div>}
+    {mode==="drive"&&<div className="instrument-lights">
+      <AudioLines size={12}/><span role="meter" aria-label={t("Tachometer")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(rpm*100)}/><Flashlight className={headlight?"instrument-on":""} size={14}/>
+    </div>}
+    {mode==="drive"&&<div className="vehicle-status" aria-label={t("Condition")}>
+      <button type="button" title={t("Open services")} aria-label={t("Open services")} onClick={()=>toggleOverlay("services")}><Fuel size={12}/>{Math.ceil(fuel)}%</button>
+      <span className={condition<58?"warning":""}><Wrench size={11}/>{Math.round(condition)}%</span>
+    </div>}
   </div>;
 }
 
 function PlaceHUD({city,places}:{city?:City;places:Landmark[]}) {
+  const t=useLocale();
+  const route=useGame(s=>s.route),inside=useGame(s=>s.interior),weatherSource=useGame(s=>s.weatherOrigin);
   const point=useGame(s=>s.point),hour=useGame(s=>s.hour),weather=useGame(s=>s.weather), mission=useGame(s=>s.mission), destination=useGame(s=>s.destination);
   const activeCity=useGame(s=>s.ready);
   const sub=city?.landmarks.filter(p=>["suburb","neighbourhood"].includes(p.category)).sort((a,b)=>distance(a.point,point)-distance(b.point,point))[0];
   const nearby=places.find(p=>distance(p.point,point)<145);
   const startDistance=city?distance(point,[city.spawn[0],city.spawn[1]]):0;
-  const area=nearby?.name||(startDistance<450?"Nanpura":sub&&distance(sub.point,point)<950?sub.name:"Surat");
+  const area=inside?.name||nearby?.name||(startDistance<450?"Nanpura":sub&&distance(sub.point,point)<950?sub.name:"Surat");
   const WeatherIcon=weather==="Clear"?Sun:weather==="Rain"||weather==="Monsoon"?CloudRain:CloudFog;
   const meters=destination?Math.round(distance(point,destination.point)):0;
+  const next=nextInstruction(route,point);
+  const Turn=next?.label==="Turn left"?CornerUpLeft:next?.label==="Turn right"?CornerUpRight:Navigation;
   return <div className="place-hud">
-    <div className="mode-tag"><span className={activeCity?"dot online":"dot"} /> {mission?missionName[mission.kind]:"Free roam"}</div>
-    <h2>{area}</h2>
-    <div className="place-meta"><MapPin size={13}/> Surat, Gujarat <span/> <WeatherIcon size={15}/> {clockLabel(hour)}</div>
+    <div className="mode-tag"><span className={activeCity?"dot online":"dot"} /> {t(mission?missionName[mission.kind]:"Free roam")}</div>
+    <h2>{t(area)}</h2>
+    <div className="place-meta"><MapPin size={13}/> {t("Surat, Gujarat")} <span/> <WeatherIcon size={15}/> {clockLabel(hour)}{weatherSource==="open-meteo"&&<abbr title="Open-Meteo">WX</abbr>}</div>
     {destination&&<div className="route-hud">
-      <Navigation size={17}/><div><strong>{destination.name}</strong><small>{meters<1000?`${meters} m`:`${(meters/1000).toFixed(1)} km`}{mission?` · Stop ${mission.step+1}/${mission.stops.length}`:""}</small></div>
+      <Turn size={17}/><div><strong>{t(destination.name)}</strong><small>{meters<1000?`${meters} m`:`${(meters/1000).toFixed(1)} km`}{mission?` · Stop ${mission.step+1}/${mission.stops.length}`:""}</small>{next&&<span className="route-maneuver">{t(next.label)} · {Math.round(next.distance)} m</span>}</div>
       {mission?.deadline&&<span className="deadline"><Timer size={14}/>{Math.max(0,Math.ceil((mission.deadline-Date.now())/1000))}s</span>}
     </div>}
   </div>;
 }
 
 function TouchControls(){
+  const t=useLocale();
   const mode=useGame(s=>s.mode), paused=useGame(s=>s.paused);
   if(paused)return null;
   const bind=(code:string)=>({
@@ -132,27 +154,30 @@ function TouchControls(){
   });
   return <div className="touch-controls">
     <div className="touch-steer">
-      <button aria-label="Steer left" {...bind("KeyA")}><ArrowLeft/></button>
-      <button aria-label="Steer right" {...bind("KeyD")}><ArrowRight/></button>
+      <button aria-label={t("Steer left")} {...bind("KeyA")}><ArrowLeft/></button>
+      <button aria-label={t("Steer right")} {...bind("KeyD")}><ArrowRight/></button>
     </div>
     <div className="touch-drive">
-      {mode==="drive"&&<button aria-label="Horn" onClick={()=>act("KeyH")}><AudioLines size={16}/></button>}
-      {mode==="drive"&&<button aria-label="Toggle headlights" onClick={()=>act("KeyL")}><Flashlight size={16}/></button>}
-      <button aria-label={mode==="drive"?"Accelerate":"Move forward"} {...bind("KeyW")}><ArrowUp/></button>
-      <button aria-label={mode==="drive"?"Brake and reverse":"Move back"} {...bind("KeyS")}><ArrowDown/></button>
-      <button aria-label={mode==="drive"?"Handbrake":mode==="drone"?"Ascend":"Jump"} {...bind("Space")}><span>{mode==="drive"?"Brake":mode==="drone"?"Up":"Jump"}</span></button>
-      {mode==="drone"&&<button aria-label="Descend" {...bind("KeyQ")}><span>Down</span></button>}
-      {mode!=="drive"&&<button aria-label={mode==="drone"?"Boost":"Sprint"} {...bind("ShiftLeft")}><span>{mode==="drone"?"Boost":"Run"}</span></button>}
+      {mode==="drive"&&<button aria-label={t("Horn")} onClick={()=>act("KeyH")}><AudioLines size={16}/></button>}
+      {mode==="drive"&&<button aria-label={t("Toggle headlights")} onClick={()=>act("KeyL")}><Flashlight size={16}/></button>}
+      <button aria-label={t(mode==="drive"?"Accelerate":"Move forward")} {...bind("KeyW")}><ArrowUp/></button>
+      <button aria-label={t(mode==="drive"?"Brake and reverse":"Move back")} {...bind("KeyS")}><ArrowDown/></button>
+      <button aria-label={t(mode==="drive"?"Handbrake":mode==="drone"?"Ascend":"Jump")} {...bind("Space")}><span>{t(mode==="drive"?"Brake":mode==="drone"?"Up":"Jump")}</span></button>
+      {mode==="drone"&&<button aria-label={t("Descend")} {...bind("KeyQ")}><span>{t("Down")}</span></button>}
+      {mode!=="drive"&&<button aria-label={t(mode==="drone"?"Boost":"Sprint")} {...bind("ShiftLeft")}><span>{t(mode==="drone"?"Boost":"Run")}</span></button>}
     </div>
   </div>;
 }
 
 function ModeTool({children,label,click,active=false}:{children:ReactNode;label:string;click:()=>void;active?:boolean}){
-  return <button type="button" title={label} aria-label={label} className={`icon-button ${active?"tool-active":""}`} onClick={event=>{click();if(event.detail&&event.currentTarget.closest(".viewport-tools"))event.currentTarget.blur();}}>{children}</button>;
+  const t=useLocale();
+  return <button type="button" title={t(label)} aria-label={t(label)} className={`icon-button ${active?"tool-active":""}`} onClick={event=>{click();if(event.detail&&event.currentTarget.closest(".viewport-tools"))event.currentTarget.blur();}}>{children}</button>;
 }
 
 function GameViewport({city,loader,error}: {city?:City;loader?:ChunkLoader;error:string}) {
+  const t=useLocale();
   const world=useRef<HTMLDivElement>(null);
+  const photo=useGame(s=>s.photo),site=useGame(s=>s.nearService),interior=useGame(s=>s.interior);
   const [fullscreen,setFullscreen]=useState(false);
   const ready=useGame(s=>s.ready), paused=useGame(s=>s.paused),mode=useGame(s=>s.mode),camera=useGame(s=>s.camera),notice=useGame(s=>s.notice);
   const viewTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
@@ -177,91 +202,99 @@ function GameViewport({city,loader,error}: {city?:City;loader?:ChunkLoader;error
     viewTimer.current=setTimeout(()=>setViewLabel(""),1900);
     return()=>clearTimeout(viewTimer.current);
   },[camera]);
-  return <section ref={world} aria-label="Surat game viewport" className={`game-panel ${fullscreen?"full-viewport":""}`}>
+  return <section ref={world} aria-label={t("Surat game viewport")} className={`game-panel ${fullscreen?"full-viewport":""}`}>
     <div className="scene">
       {city&&loader&&<Scene city={city} loader={loader}/>}
-      {!ready&&<div className="scene-state"><Compass size={30}/><strong>{error?"Unable to load Surat":"Entering Surat"}</strong><span>{error||"Loading streets and buildings"}</span>{error&&<button onClick={()=>location.reload()}>Retry</button>}</div>}
+      {!ready&&<LoadingSurat city={city} error={error}/>}
     </div>
-    <div className="scene-vignette" aria-hidden="true"/>
+    {photo?<PhotoBar/>:<><div className="scene-vignette" aria-hidden="true"/>
     {ready&&<PlaceHUD city={city} places={places}/>}
     <div className="viewport-tools">
-      <ModeTool label={mode==="walk"?"Enter nearby vehicle (E)":"Enter or exit vehicle (E)"} active={mode==="walk"} click={()=>act("KeyE")}><Footprints size={17}/></ModeTool>
+      <ModeTool label={interior?"Exit room (E)":mode==="walk"&&site?.indoor?"Enter room (E)":mode==="walk"?"Enter nearby vehicle (E)":"Enter or exit vehicle (E)"} active={mode==="walk"} click={()=>act("KeyE")}><Footprints size={17}/></ModeTool>
       <ModeTool label={mode==="drone"?"Land drone (F)":"Fly drone (F)"} active={mode==="drone"} click={()=>{if(!paused)toggleDrone();}}><Drone size={18}/></ModeTool>
       <ModeTool label="Change camera (C)" click={cycleCamera}><Camera size={17}/></ModeTool>
+      <ModeTool label="Photo mode" click={()=>setPhoto(true)}><Crosshair size={17}/></ModeTool>
       <ModeTool label={fullscreen?"Leave fullscreen":"Fullscreen"} click={()=>void toggleFullscreen()}>{fullscreen?<Minimize size={17}/>:<Maximize size={17}/>}</ModeTool>
     </div>
     {viewLabel&&<div className="camera-toast">{viewLabel}</div>}
     {notice&&<div className="notice" role="status">{notice}</div>}
     {city&&ready&&<div className="mini-wrap">
       <CityMap city={city}/>
-      <button className="mini-expand" type="button" aria-label="Expand city map" title="Expand city map" onClick={()=>toggleOverlay("map")}><Maximize size={13}/></button>
-      <button className="mini-caption" type="button" onClick={()=>toggleOverlay("map")}><Map size={12}/> City map <kbd>M</kbd></button>
+      <button className="mini-expand" type="button" aria-label={t("Expand city map")} title={t("Expand city map")} onClick={()=>toggleOverlay("map")}><Maximize size={13}/></button>
+      <button className="mini-caption" type="button" onClick={()=>toggleOverlay("map")}><Map size={12}/> {t("City map")} <kbd>M</kbd></button>
     </div>}
     {ready&&<Speedometer/>}
-    <TouchControls/>
+    {ready&&mode==="walk"&&site?.indoor&&<button type="button" className="interior-prompt" onClick={()=>act("KeyE")}>{t(interior?"Exit room (E)":"Enter room (E)")}</button>}
+    <TouchControls/></>}
     {fullscreen&&<Overlay city={city} places={places} embedded/>}
   </section>;
 }
 
 function MissionCards({places}: {places:Landmark[]}) {
+  const t=useLocale();
   const mission=useGame(s=>s.mission);
   const ready=useGame(s=>s.ready);
   return <section className="activities" id="missions">
-    <div className="activity-heading"><div><div className="section-icon"><Flag size={18}/></div><h2>City activities</h2></div>
-      {mission&&<button className="text-button" onClick={cancelMission}>End active mission</button>}
+    <div className="activity-heading"><div><div className="section-icon"><Flag size={18}/></div><h2>{t("City activities")}</h2></div>
+      {mission&&<button className="text-button" onClick={cancelMission}>{t("End active mission")}</button>}
     </div>
     <div className="mission-grid">
       {missions.map(({kind,icon:Icon,title,description})=><button type="button" key={kind} onClick={()=>startMission(kind,places)} disabled={!ready} className={`mission-card ${mission?.kind===kind?"running":""}`}>
-        <span className="mission-icon"><Icon size={20}/></span><span><strong>{title}</strong><small>{description}</small></span><ChevronRight size={16} className="mission-arrow"/>
+        <span className="mission-icon"><Icon size={20}/></span><span><strong>{t(title)}</strong><small>{t(description)}</small><span className="mission-reward">+{rewards[kind]} {t("Credits")}</span></span><ChevronRight size={16} className="mission-arrow"/>
       </button>)}
     </div>
   </section>;
 }
 
 function SettingsPanel(){
+  const t=useLocale(),locale=useGame(s=>s.locale);
   const quality=useGame(s=>s.quality), hour=useGame(s=>s.hour),timeRunning=useGame(s=>s.timeRunning),weather=useGame(s=>s.weather);
   const audio=useGame(s=>s.audio), volume=useGame(s=>s.volume);
   const transmission=useGame(s=>s.transmission),cinematicFx=useGame(s=>s.cinematicFx);
   return <div className="settings-content">
-    <div className="setting"><div><strong>Graphics quality</strong><small>Controls render distance, shadows and traffic density.</small></div>
-      <div className="segmented">{(Object.keys(presets) as Quality[]).map(option=><button key={option} type="button" aria-pressed={quality===option} onClick={()=>useGame.setState({quality:option})}>{option}</button>)}</div>
+    <div className="setting"><div><strong>{t("Graphics quality")}</strong><small>{t("Controls render distance, shadows and traffic density.")}</small></div>
+      <div className="segmented">{(Object.keys(presets) as Quality[]).map(option=><button key={option} type="button" aria-pressed={quality===option} onClick={()=>useGame.setState({quality:option})}>{t(option)}</button>)}</div>
     </div>
-    <div className="setting"><div><strong>Weather</strong><small>Change the conditions over Surat.</small></div><div className="segmented">
-      {(["Clear","Rain","Fog","Monsoon"] as const).map(option=><button key={option} type="button" aria-pressed={weather===option} onClick={()=>useGame.setState({weather:option})}>{option}</button>)}
+    <div className="setting"><div><strong>{t("Weather")}</strong><small>{t("Change the conditions over Surat.")}</small></div><div className="segmented">
+      {(["Clear","Rain","Fog","Monsoon"] as const).map(option=><button key={option} type="button" aria-pressed={weather===option} onClick={()=>useGame.setState({weather:option,weatherOrigin:"simulation",weatherObserved:null})}>{t(option)}</button>)}
     </div></div>
-    <div className="setting"><label htmlFor="hour"><strong>Time of day</strong><small>Local simulation time · {clockLabel(hour)}</small></label><input id="hour" type="range" min={0} max={23.99} step={.05} value={hour} onChange={e=>useGame.setState({hour:Number(e.target.value)})}/></div>
-    <div className="setting"><div><strong>Day and night cycle</strong><small>Let time advance during play.</small></div><button type="button" role="switch" aria-label="Day and night cycle" aria-checked={timeRunning} className="switch" onClick={()=>useGame.setState({timeRunning:!timeRunning})}/></div>
-    <div className="setting"><label htmlFor="vol"><strong>Audio</strong><small>Engine, horn and city ambience.</small></label><div className="volume"><button className="quiet-icon" type="button" aria-label={audio?"Mute audio":"Unmute audio"} onClick={()=>useGame.setState({audio:!audio})}>{audio?<Volume2 size={18}/>:<VolumeX size={18}/>}</button><input id="vol" type="range" min={0} max={1} step={.02} value={volume} onChange={e=>useGame.setState({volume:Number(e.target.value),audio:true})}/></div></div>
-    <div className="setting"><div><strong>Cinematic effects</strong><small>Bloom and contact shading on High and Ultra.</small></div><button type="button" role="switch" aria-label="Cinematic effects" aria-checked={cinematicFx} className="switch" onClick={()=>useGame.setState({cinematicFx:!cinematicFx})}/></div>
-    <div className="setting"><div><strong>Transmission</strong><small>Shift with comma and period in Manual.</small></div><div className="segmented">{(["Automatic","Manual"] as const).map(option=><button type="button" key={option} aria-pressed={transmission===option} onClick={()=>useGame.setState({transmission:option})}>{option}</button>)}</div></div>
+    <div className="setting"><label htmlFor="hour"><strong>{t("Time of day")}</strong><small>{t("Local simulation time")} · {clockLabel(hour)}</small></label><input id="hour" type="range" min={0} max={23.99} step={.05} value={hour} onChange={e=>useGame.setState({hour:Number(e.target.value)})}/></div>
+    <div className="setting"><div><strong>{t("Day and night cycle")}</strong><small>{t("Let time advance during play.")}</small></div><button type="button" role="switch" aria-label={t("Day and night cycle")} aria-checked={timeRunning} className="switch" onClick={()=>useGame.setState({timeRunning:!timeRunning})}/></div>
+    <div className="setting"><label htmlFor="vol"><strong>{t("Audio")}</strong><small>{t("Engine, horn and city ambience.")}</small></label><div className="volume"><button className="quiet-icon" type="button" aria-label={t(audio?"Mute audio":"Unmute audio")} onClick={()=>useGame.setState({audio:!audio})}>{audio?<Volume2 size={18}/>:<VolumeX size={18}/>}</button><input id="vol" type="range" min={0} max={1} step={.02} value={volume} onChange={e=>useGame.setState({volume:Number(e.target.value),audio:true})}/></div></div>
+    <div className="setting"><div><strong>{t("Cinematic effects")}</strong><small>{t("Bloom and contact shading on High and Ultra.")}</small></div><button type="button" role="switch" aria-label={t("Cinematic effects")} aria-checked={cinematicFx} className="switch" onClick={()=>useGame.setState({cinematicFx:!cinematicFx})}/></div>
+    <div className="setting"><div><strong>{t("Transmission")}</strong><small>{t("Shift with comma and period in Manual.")}</small></div><div className="segmented">{(["Automatic","Manual"] as const).map(option=><button type="button" key={option} aria-pressed={transmission===option} onClick={()=>useGame.setState({transmission:option})}>{t(option)}</button>)}</div></div>
+    <div className="setting"><div><strong>{t("Language")}</strong></div><div className="segmented">{([["en","English"],["gu","ગુજરાતી"],["hi","हिन्दी"]] as const).map(([id,label])=><button key={id} type="button" lang={id} aria-pressed={locale===id} onClick={()=>useGame.setState({locale:id})}>{label}</button>)}</div></div>
+    <WeatherSync/>
     <CloudSave/>
   </div>;
 }
 
 function MapPanel({city,places}: {city:City;places:Landmark[]}) {
+  const t=useLocale();
   const [query,setQuery]=useState("");
   const destination=useGame(s=>s.destination), progress=useGame(s=>s.progress),route=useGame(s=>s.route),mission=useGame(s=>s.mission);
-  const visible=query.trim()?[...new globalThis.Map([...city.landmarks,...places].map(p=>[p.id,p])).values()].filter(p=>p.name.toLowerCase().includes(query.trim().toLowerCase())).slice(0,18):places;
+  const visible=query.trim()?[...new globalThis.Map([...city.landmarks,...places].map(p=>[p.id,p])).values()].filter(p=>[p.name,t(p.name)].some(name=>name.toLowerCase().includes(query.trim().toLowerCase()))).slice(0,18):places;
   const mapPins=places.length?places:city.landmarks.slice(0,12);
   const miles=route.reduce((sum,p,i)=>sum+(i===0?0:distance(p,route[i-1])),0);
   return <div className="map-layout">
     <div className="map-sidebar">
-      <label className="searchbox"><Search size={16}/><input aria-label="Search locations" placeholder="Search locations" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&visible[0])void setDestination(visible[0]);}}/></label>
-      {destination&&<div className="destination-card"><Navigation size={16}/><div><strong>{destination.name}</strong><small>{miles? `${(miles/1000).toFixed(1)} km by road`:"Waypoint"}</small></div>{!mission&&<button className="quiet-icon" aria-label="Clear GPS route" onClick={()=>void setDestination(null)}><X size={15}/></button>}</div>}
-      <h3>{query?"Search results":"Landmarks"}</h3>
+      <label className="searchbox"><Search size={16}/><input aria-label={t("Search locations")} placeholder={t("Search locations")} value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&visible[0])void setDestination(visible[0]);}}/></label>
+      {destination&&<div className="destination-card"><Navigation size={16}/><div><strong>{t(destination.name)}</strong><small>{miles? `${(miles/1000).toFixed(1)} km by road`:t("Waypoint")}</small></div>{!mission&&<button className="quiet-icon" aria-label={t("Clear GPS route")} onClick={()=>void setDestination(null)}><X size={15}/></button>}</div>}
+      <h3>{t(query?"Search results":"Landmarks")}</h3>
       <div className="place-list">
-        {visible.map(place=><button key={place.id} className={place.id===destination?.id?"chosen":""} onClick={()=>void setDestination(place)}><MapPin size={17}/><span><strong>{place.name}</strong><small>{place.category.replaceAll("_"," ")}</small></span>{progress.discovered.includes(place.id)?<Check size={15}/>:<ArrowUpRight size={15}/>}</button>)}
-        {!visible.length&&<p className="empty">No locations match your search.</p>}
+        {visible.map(place=><button key={place.id} className={place.id===destination?.id?"chosen":""} onClick={()=>void setDestination(place)}><MapPin size={17}/><span><strong>{t(place.name)}</strong><small>{t(place.category.replaceAll("_"," "))}</small></span>{progress.discovered.includes(place.id)?<Check size={15}/>:<ArrowUpRight size={15}/>}</button>)}
+        {!visible.length&&<p className="empty">{t("No locations match your search.")}</p>}
       </div>
     </div>
     <div className="map-column">
       <CityMap city={city} large places={mapPins}/>
-      <div className="map-help"><span>Click the map to set a waypoint</span><span>© OpenStreetMap · OpenMapTiles · OpenFreeMap</span></div>
+      <div className="map-help"><span>{t("Click the map to set a waypoint")}</span><span>© OpenStreetMap · OpenMapTiles · OpenFreeMap</span></div>
     </div>
   </div>;
 }
 
 function Overlay({city,places,embedded=false}: {city?:City;places:Landmark[];embedded?:boolean}) {
+  const t=useLocale();
   const overlay=useGame(s=>s.overlay);
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{
@@ -275,21 +308,23 @@ function Overlay({city,places,embedded=false}: {city?:City;places:Landmark[];emb
   },[overlay,embedded]);
   if(!overlay)return null;
   const close=()=>toggleOverlay(overlay);
-  const title=overlay==="map"?"City map":overlay==="settings"?"Settings":"Paused";
+  const title=t(overlay==="map"?"City map":overlay==="settings"?"Settings":overlay==="services"?"Services":overlay==="menu"?"Main menu":"Paused");
   return <dialog ref={dialog} className={`overlay-window ${overlay==="map"?"wide":""}`} aria-label={title} onCancel={e=>{e.preventDefault();close();}} onClick={e=>{if(e.target===e.currentTarget)close();}}>
     <div className="overlay-inner">
-      <div className="overlay-head"><div className="section-icon">{overlay==="map"?<Map size={21}/>:overlay==="settings"?<Settings size={21}/>:<Pause size={21}/>}</div><h2>{title}</h2><button className="icon-button" type="button" aria-label="Close dialog" onClick={close}><X size={21}/></button></div>
-      {overlay==="map"?(city?<MapPanel city={city} places={places}/>:<p className="empty">Surat is loading…</p>):overlay==="settings"?<SettingsPanel/>:<div className="pause-content">
-        <button className="primary-button" onClick={close}><Play size={17}/> Resume exploration</button>
-        <button className="secondary-button" onClick={()=>toggleOverlay("settings")}><Settings size={16}/> Settings</button>
-        <button className="secondary-button" onClick={()=>{useGame.setState(s=>({resetVersion:s.resetVersion+1}));close();}}><RotateCcw size={16}/> Return to starting point</button>
-        <div className="pause-keys">{expandedControls.map(([key,label])=><Shortcut key={key} code={key}>{label}</Shortcut>)}</div>
+      <div className="overlay-head"><div className="section-icon">{overlay==="map"?<Map size={21}/>:overlay==="settings"?<Settings size={21}/>:<Pause size={21}/>}</div><h2>{title}</h2><button className="icon-button" type="button" aria-label={t("Close dialog")} onClick={close}><X size={21}/></button></div>
+      {overlay==="map"?(city?<MapPanel city={city} places={places}/>:<p className="empty">{t("Surat is loading…")}</p>):overlay==="settings"?<SettingsPanel/>:overlay==="services"&&city?<ServicePanel city={city}/>:<div className="pause-content">
+        <button className="primary-button" onClick={close}><Play size={17}/> {t("Resume exploration")}</button>
+        <button className="secondary-button" onClick={()=>toggleOverlay("settings")}><Settings size={16}/> {t("Settings")}</button>
+        <button className="secondary-button" onClick={()=>{useGame.setState(s=>({resetVersion:s.resetVersion+1}));close();}}><RotateCcw size={16}/> {t("Return to starting point")}</button>
+        {overlay==="menu"&&<><button className="secondary-button" onClick={()=>toggleOverlay("map")}><Map size={16}/> {t("City map")}</button><button className="secondary-button" onClick={()=>setPhoto(true)}><Camera size={16}/> {t("Photo mode")}</button></>}
+        <div className="pause-keys">{expandedControls.map(([key,label])=><Shortcut key={key} code={key}>{t(label)}</Shortcut>)}</div>
       </div>}
     </div>
   </dialog>;
 }
 
 export default function Simulator() {
+  const t=useLocale(),locale=useGame(s=>s.locale),pad=useGame(s=>s.padConnected);
   const [city,setCity]=useState<City>();
   const [error,setError]=useState("");
   const [garageTab,setGarageTab]=useState<"garage"|"activities">("garage");
@@ -298,6 +333,8 @@ export default function Simulator() {
   const point=useGame(s=>s.point),overlay=useGame(s=>s.overlay),audio=useGame(s=>s.audio),ready=useGame(s=>s.ready);
   const coordinate=city?toLonLat(point,city):[72.815,21.190];
   useEffect(()=>attachInput(),[]);
+  useEffect(()=>watchGamepad(),[]);
+  useEffect(()=>{document.documentElement.lang=locale;},[locale]);
   useEffect(()=>{
     const controller=new AbortController();
     fetch(`${dataRoot}/city.json`,{signal:controller.signal}).then(r=>{
@@ -319,12 +356,13 @@ export default function Simulator() {
     <header className="topbar">
       <div className="topbar-inner">
         <Brand/>
-        <nav aria-label="Simulator">
-          <button type="button" className={!overlay?"active":""} onClick={()=>{if(overlay)toggleOverlay(overlay);setGarageTab("garage");window.scrollTo({top:0,behavior:"smooth"});}}><Compass size={17}/> Explore</button>
-          <button type="button" className={overlay==="map"?"active":""} onClick={()=>toggleOverlay("map")}><Map size={16}/> City map</button>
-          <button type="button" onClick={showMissions}><Flag size={16}/> Missions</button>
+        <nav aria-label={t("Simulator")}>
+          <button type="button" className={!overlay?"active":""} onClick={()=>{if(overlay)toggleOverlay(overlay);setGarageTab("garage");window.scrollTo({top:0,behavior:"smooth"});}}><Compass size={17}/> {t("Explore")}</button>
+          <button type="button" className={overlay==="map"?"active":""} onClick={()=>toggleOverlay("map")}><Map size={16}/> {t("City map")}</button>
+          <button type="button" onClick={showMissions}><Flag size={16}/> {t("Missions")}</button>
         </nav>
         <div className="top-tools">
+          <ModeTool label="Main menu" click={()=>toggleOverlay("menu")}><Menu size={17}/></ModeTool>
           <ModeTool label={audio?"Mute audio":"Unmute audio"} click={()=>useGame.setState({audio:!audio})}>{audio?<Volume2 size={17}/>:<VolumeX size={17}/>}</ModeTool>
           <ModeTool label="Settings" click={()=>toggleOverlay("settings")}><Settings size={18}/></ModeTool>
           <ModeTool label="Pause (Esc)" click={()=>toggleOverlay("pause")}><Pause size={17}/></ModeTool>
@@ -333,13 +371,13 @@ export default function Simulator() {
     </header>
     <main className="dashboard">
       <div className="intro">
-        <div><div className="eyebrow"><MapPin size={13}/> GUJARAT, INDIA</div><h1>Explore <em>Surat.</em></h1></div>
-        <div className="telemetry"><div className="coords"><Crosshair size={15}/> {coordinate[1].toFixed(4)}° N <span>·</span> {coordinate[0].toFixed(4)}° E</div><span className="sim-tag"><span className={ready?"dot online":"dot"}/> Simulated traffic</span></div>
+        <div><div className="eyebrow"><MapPin size={13}/> {t("GUJARAT, INDIA")}</div><h1>{t("Explore")} <em>{t("Surat.")}</em></h1></div>
+        <div className="telemetry"><div className="coords"><Crosshair size={15}/> {coordinate[1].toFixed(4)}° N <span>·</span> {coordinate[0].toFixed(4)}° E</div><span className="sim-tag"><span className={ready?"dot online":"dot"}/> {t("Simulated traffic")}</span></div>
       </div>
       <div className="dashboard-grid">
         <div className="game-column">
           <GameViewport city={city} loader={loader} error={error}/>
-          <div className="controls-bar"><Gamepad2 size={18}/><div className="shortcuts">{staticControls.map(([key,label])=><Shortcut key={key} code={key}>{label}</Shortcut>)}</div><button type="button" className="text-button" onClick={()=>toggleOverlay("pause")}>All controls <ChevronRight size={14}/></button></div>
+          <div className="controls-bar"><Gamepad2 size={18} className={pad?"pad-connected":""} aria-label={pad?t("Gamepad connected"):undefined}/><div className="shortcuts">{staticControls.map(([key,label])=><Shortcut key={key} code={key}>{t(label)}</Shortcut>)}</div><button type="button" className="text-button" onClick={()=>toggleOverlay("pause")}>{t("All controls")} <ChevronRight size={14}/></button></div>
         </div>
         <Garage section={garageTab}/>
       </div>

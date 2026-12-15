@@ -7,6 +7,7 @@ import { routeTo } from "./routing-client";
 import { createMission, distance } from "./navigation";
 import { announce, chooseVehicle, useGame, type MissionKind, type Progress } from "./store";
 import type { Landmark } from "./geo";
+import { freshVehicle, readGarage, rewards } from "./services";
 
 let routeRequest=0;
 export const missionName:Record<MissionKind,string>={
@@ -45,6 +46,7 @@ export function cancelMission(){
 }
 const progressKey="surat-progress-v1";
 const prefsKey="surat-settings-v1";
+const garageKey="surat-garage-v2";
 function readStorage<T>(key:string):Partial<T>|undefined{
   try{return JSON.parse(localStorage.getItem(key)||"null")??undefined;}catch{return undefined;}
 }
@@ -57,21 +59,37 @@ export function useSession(places:Landmark[]){
     if(stored&&Number.isInteger(stored.completed)&&Array.isArray(stored.discovered)){
       useGame.setState({progress:{completed:Math.max(0,stored.completed??0),discovered:stored.discovered.filter(x=>typeof x==="string")}});
     }
-    const prefs=readStorage<Pick<ReturnType<typeof useGame.getState>,"audio"|"volume"|"quality">>(prefsKey);
+    const garage=readGarage(readStorage(garageKey));
+    const current=useGame.getState();
+    useGame.setState({garage,...(garage.fleet[current.vehicle]??freshVehicle())});
+    const prefs=readStorage<Pick<ReturnType<typeof useGame.getState>,"audio"|"volume"|"quality"|"locale"|"cinematicFx"|"transmission">>(prefsKey);
     if(prefs){
       const valid=["Low","Medium","High","Ultra"];
       useGame.setState({
         ...(typeof prefs.audio==="boolean"?{audio:prefs.audio}:{}),
         ...(typeof prefs.volume==="number"?{volume:Math.max(0,Math.min(1,prefs.volume))}:{}),
         ...(prefs.quality&&valid.includes(prefs.quality)?{quality:prefs.quality}:{}),
+        ...(prefs.locale==="gu"||prefs.locale==="hi"?{locale:prefs.locale}:{}),
+        ...(typeof prefs.cinematicFx==="boolean"?{cinematicFx:prefs.cinematicFx}:{}),
+        ...(prefs.transmission==="Manual"?{transmission:"Manual" as const}:{}),
       });
     }else if(matchMedia("(pointer: coarse)").matches)useGame.setState({quality:"Low"});
-    return useGame.subscribe((state,last)=>{
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const flush=()=>{
+      if(timer!==undefined){clearTimeout(timer);timer=undefined;}
+      const {garage,vehicle,fuel,condition}=useGame.getState();
+      writeStorage(garageKey,{...garage,fleet:{...garage.fleet,[vehicle]:{fuel,condition}}});
+    };
+    window.addEventListener("pagehide",flush);
+    const unsubscribe=useGame.subscribe((state,last)=>{
       if(state.progress!==last.progress)writeStorage(progressKey,state.progress);
-      if(state.quality!==last.quality||state.audio!==last.audio||state.volume!==last.volume) {
-        writeStorage(prefsKey,{audio:state.audio,volume:state.volume,quality:state.quality});
+      if(state.quality!==last.quality||state.audio!==last.audio||state.volume!==last.volume||state.locale!==last.locale||state.cinematicFx!==last.cinematicFx||state.transmission!==last.transmission) {
+        writeStorage(prefsKey,{audio:state.audio,volume:state.volume,quality:state.quality,locale:state.locale,cinematicFx:state.cinematicFx,transmission:state.transmission});
       }
+      if(state.garage!==last.garage||state.condition!==last.condition)flush();
+      if(state.fuel!==last.fuel&&timer===undefined)timer=setTimeout(flush,1600);
     });
+    return()=>{unsubscribe();window.removeEventListener("pagehide",flush);if(timer!==undefined)flush();};
   },[]);
 
   useEffect(()=>{
@@ -101,8 +119,9 @@ export function useSession(places:Landmark[]){
           && (mode!=="drone"||mission.kind==="landmark"&&altitude<50);
         if(accepted){
           if(mission.step+1===mission.stops.length){
-            const latest=useGame.getState().progress;
-            useGame.setState({progress:{...latest,completed:latest.completed+1}});
+            const latest=useGame.getState();
+            useGame.setState({progress:{...latest.progress,completed:latest.progress.completed+1},
+              garage:{...latest.garage,balance:latest.garage.balance+rewards[mission.kind]}});
             cancelMission();announce(`${missionName[mission.kind]} completed`);return;
           }
           const step=mission.step+1;
