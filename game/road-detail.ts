@@ -3,7 +3,9 @@ import { projectOnRoad, type Road } from "./geo";
 export function speedBreaker(road:Road):Road[]{
   const [x,z,xx,zz,width,y,yy,rank,oneway]=road;
   if(rank<1||rank>2||y>.1||yy>.1||Math.hypot(xx-x,zz-z)<=22||Math.abs(Math.round(x*7+z*13))%11!==0)return [];
-  const profile=[[.43,.053],[.468,.16],[.521,.16],[.56,.053]];
+  // Return the approach to the actual ground surface so a short bonnet
+  // does not meet a vertical face before the front axle reaches the ramp.
+  const profile=[[.35,-.14],[.415,-.02],[.478,.13],[.522,.13],[.585,-.02],[.65,-.14]];
   return profile.slice(0,-1).map(([t,height],i)=>{
     const [end,nextHeight]=profile[i+1];
     return [
@@ -63,4 +65,19 @@ export function exposedBridgeEdge(road:Road,offset:number,network:Road[]):Road[]
   }
   if(start!==null)spans.push(roadSlice(road,start,1));
   return spans;
+}
+
+export function medianClear(road:Road,network:Road[],edge=.31) {
+  const length=Math.hypot(road[2]-road[0],road[3]-road[1]);
+  if(length<.2)return false;
+  const nx=(road[3]-road[1])/length,nz=(road[0]-road[2])/length;
+  const samples=Math.max(2,Math.ceil(length/2.5));
+  for(let i=0;i<=samples;i++){
+    const inset=Math.min(.42,9/length);
+    const along=inset+(1-2*inset)*i/samples;
+    const x=road[0]+(road[2]-road[0])*along,z=road[1]+(road[3]-road[1])*along;
+    const height=road[5]+(road[6]-road[5])*along;
+    if([-edge,0,edge].some(offset=>roadInHeightRange(x+nx*offset,z+nz*offset,height-.34,height+.34,network,road)))return false;
+  }
+  return true;
 }

@@ -301,7 +301,11 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
         if(fits)s.carYaw=nextYaw;
       }
       const forwardX=Math.sin(s.carYaw),forwardZ=Math.cos(s.carYaw);
-      const vertical=suspensionVelocity(velocity.y,gap,ride,dt);
+      const axleDistance=Math.min(3.75,spec.length*.76)*.5;
+      const frontGround=groundAt(p.x+fx*axleDistance,p.z+fz*axleDistance,p.y+.29,target);
+      const rearGround=groundAt(p.x-fx*axleDistance,p.z-fz*axleDistance,p.y+.29,target);
+      const wheelSupport=Math.max(ground,Math.min(ground+.28,Math.max(frontGround,rearGround)));
+      const vertical=suspensionVelocity(velocity.y,p.y-wheelSupport,ride,dt);
       const orientation=quat.setFromAxisAngle(liftAxis,s.carYaw);
       target.setRotation(orientation,true);
       const vx=forwardX*result.speed+forwardZ*result.lateral, vz=forwardZ*result.speed-forwardX*result.lateral;
@@ -313,10 +317,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       s.go=result.speed*fraction;
       s.steerAngle=damping(s.steerAngle,steer*(bike?.36:.49),9,dt);
       s.roll=damping(s.roll,result.lean,8,dt);
-      const axles=Math.min(3.5,spec.length*.64);
-      const frontGround=groundAt(p.x+fx*axles*.5,p.z+fz*axles*.5,p.y+.87,target);
-      const rearGround=groundAt(p.x-fx*axles*.5,p.z-fz*axles*.5,p.y+.87,target);
-      const slope=clamp((rearGround-frontGround)/axles,-.20,.20);
+      const slope=clamp((rearGround-frontGround)/(axleDistance*2),-.20,.20);
       s.pitch=damping(s.pitch,slope+(result.braking?.046:result.engineDemand*-.031),8,dt);
       s.stepClock+=dt;
       const impact=impactDamage(s.previousSpeed,inRange?Math.min(Math.abs(forward),Math.abs(s.go)):forward);
@@ -435,7 +436,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     }
     const viewSpeed=Math.abs(s.go);
     if(camera instanceof T.PerspectiveCamera){
-      const next=game.camera==="Cinematic"?47:game.camera==="Cockpit"?(game.realLife?62:70):54+Math.min(viewSpeed*.35,12);
+      const next=game.camera==="Cinematic"?47:game.realLife?game.viewFov:game.camera==="Cockpit"?70:54+Math.min(viewSpeed*.35,12);
       const fov=damping(camera.fov,next,5,dt);
       if(Math.abs(camera.fov-fov)>.04){camera.fov=fov;camera.updateProjectionMatrix();}
     }

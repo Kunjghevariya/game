@@ -8,7 +8,7 @@ import { type ChunkLoader } from "@/game/chunks";
 import { chunkAt, insidePolygon, projectOnRoad, type Chunk, type City, type Point, type Road } from "@/game/geo";
 import { gableFaces, gablePoints, mappedGable, type Gable } from "@/game/mapped-roof";
 import { CollisionGeometry } from "@/game/collision";
-import { exposedBridgeEdge, overheadRoadAt, roadInHeightRange, sameLevelRoadAt, speedBreaker } from "@/game/road-detail";
+import { medianClear, exposedBridgeEdge, overheadRoadAt, roadInHeightRange, sameLevelRoadAt, speedBreaker } from "@/game/road-detail";
 import { presets, useGame } from "@/game/store";
 import { hdrEnvironments, randomFor as rng, streetArt } from "./WorldArt";
 import { ReconstructedStreets } from "./Reconstruction";
@@ -182,13 +182,15 @@ function buildChunk(data:Chunk,near:boolean,realLife:boolean,trees:Point[], meta
     }
     const humps=speedBreaker(r);
     for(const ramp of humps)ribbon(details,ramp,ramp[4],0,0,curb);
-    if(near&&humps.length)for(let i=0;i<6;i++)ribbon(marks,humps[1],.24,(i-2.5)*w*.13,.006,ochre);
+    if(near&&humps.length)for(let i=0;i<6;i++)ribbon(marks,humps[2],.24,(i-2.5)*w*.13,.006,ochre);
     if(near&&rank>=4&&w>11&&!r[8]&&length>23){
       const t=Math.min(.34,6/length);
       const divider:Road=[x+(x1-x)*t,z+(z1-z)*t,x1-(x1-x)*t,z1-(z1-z)*t,.62,y+(y1-y)*t,y1-(y1-y)*t,rank,0];
-      dividers.push(divider);
-      ribbon(trims,divider,.62,0,.22,concrete);
-      if(length>29)ribbon(marks,divider,.095,.42,.107,ochre);
+      if(medianClear(r,network)){
+        dividers.push(divider);
+        ribbon(trims,divider,.62,0,.22,concrete);
+        if(length>29)ribbon(marks,divider,.095,.42,.107,ochre);
+      }
     }
     if(rank>=2&&near){
       const repeat=10;
