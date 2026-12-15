@@ -46,7 +46,7 @@ Mission rewards pay virtual credits. Stop near a fuel or repair station to spend
 
 ### Real Life Mode
 
-Select **Real Life Mode** in the navigation bar to use cockpit driving, slower natural walking, and a measured braking calibration. Existing activities remain available from **Missions**. The city map can search the Nanpura and Dutch Garden business snapshot and display each listing's source and confidence. Corrections are stored locally. Settings includes look sensitivity and separate spatial audio channels.
+Select **Real Life Mode** in the navigation bar to use cockpit driving, slower natural walking, and a measured braking calibration. Existing activities remain available from **Missions**. The city map can search the Nanpura and Dutch Garden business snapshot and display each listing's source and confidence. Corrections are stored locally. Settings includes look sensitivity, separate spatial audio channels, and an option to explore without simulated traffic and pedestrians.
 
 The original city extract remains the geometry fallback. The pilot's map inventory is real-sourced. Its facades and street scenery are still approximations. [Local verification and screenshots](docs/real-life-v3/VERIFICATION.md) · [Capture and reconstruction workflow](docs/real-life-v3/CAPTURE.md)
 

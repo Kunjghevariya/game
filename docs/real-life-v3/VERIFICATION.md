@@ -26,6 +26,7 @@ The final build also captured [the new cockpit and rear-view render](captures/af
 | Buildings with procedural height estimates | 40 |
 | Buildings with source-matched heights or tags | 307 |
 | Buildings with matched OSM material, level or roof tags | 65 |
+| Rectangular gables rendered from usable angle and footprint records | 1 |
 | Buildings with licensed facade imagery | 0 |
 | Reconstructed buildings | 0 |
 | Buildings missing facade imagery | 347 |
@@ -38,13 +39,16 @@ The final build also captured [the new cockpit and rear-view render](captures/af
 | Mapped tree points rendered in the pilot | 24 |
 | Mapped or Overture Building Part geometries in the clipped result | 0 |
 
-The real-sourced business snapshot was retrieved on 15 December 2026. Directory scores and source dates appear in the packaged records. Building associations come from point-in-polygon checks. Where architectural evidence is missing, the app retains the footprint, approximate facade and local flat datum. A mapped name plaque indicates a source record and its approximate facade position. It does not reproduce the shop's sign, floor, entrance or interior. The Dutch Garden, bridge and fort models from V2 remain stylized scenery in the standard mode. Real Life Mode omits those stylized landmarks and retains the mapped locations and routes.
+The real-sourced business snapshot was retrieved on 15 December 2026. Directory scores and source dates appear in the packaged records. Building associations come from point-in-polygon checks. Real Life Mode renders a gable where a rectangular outline, usable OSM slope and height support that geometry. The shared physical mesh uses the same ridge and eaves. Its ridge follows the tagged orientation when supplied and the conventional long-edge direction otherwise. Where architectural evidence is missing, the app retains the footprint, approximate facade and local flat datum. [OpenStreetMap roof tags](https://wiki.openstreetmap.org/wiki/Key:roof:shape)
+
+A mapped name plaque indicates a source record and its approximate facade position. It does not reproduce the shop's sign, floor, entrance or interior. The Dutch Garden, bridge and fort models from V2 remain stylized scenery in standard mode. Real Life Mode omits those stylized landmarks and retains the mapped locations and routes.
 
 Licensed reference comparisons addressed broad physical characteristics. The Tapi panorama shows a broad low river channel and continuous skyline, consistent with the mapped river placement. The real bridge decks, embankments and building elevations cannot be checked against a surveyed camera pose in that panorama. The Nanpura skyline is a historical context image. Gopi Talav's photograph documents localized railing and shoreline appearance. This is limited visual comparison, with no measured facade, lane-width or elevation accuracy. [Tapi panorama](https://commons.wikimedia.org/wiki/File:Tapi_paramoma_3.jpg) · [Nanpura skyline](https://commons.wikimedia.org/wiki/File:Skyline_of_Surat_,Nanpura_area.jpg) · [Gopi Talav reference](https://commons.wikimedia.org/wiki/File:GOPI_TALAV.jpg)
 
 ## Physical interaction and gameplay
 
 - Fixed physics runs at 60 steps per second with four CCD substeps and six solver iterations. Independent indexed triangle meshes close concave building volumes and keep courtyard holes. Meshes cover physical road decks, speed breakers, bridge edges and collidable street props. Compound player hulls use Rapier CCD plus a swept check against static obstacles. Spawn and reset validate the larger hull and the streamed area. Driving refuses a sector transition until physical coverage is present for the projected hull. Walking and flight also honor loaded boundaries.
+- The endurance setup found a flyover obstruction at approximately 21.1932° N, 72.8008° E. With traffic disabled, the car stopped at the generated railing from the neighboring carriageway. After clearing the same-height overlap, a contact trace found a second rail projecting from the lower ramp into the higher deck at world height 6.05 m. The barrier generator now checks the vehicle-height envelope on the adjacent deck. Generated columns end below the deck and stay clear of mapped roads underneath. Lamps and trees respect overhead deck clearance. The original roads and footprints were preserved. [Observed flyover stall](captures/bridge-barrier-stall.webp) · [Drive through the repaired section](captures/bridge-barrier-clear.webp)
 - Camera obstruction uses a sphere cast on the desired position and the eased position. The regression fixture demonstrates a corner the V2 center ray missed. The original renderer blocked ordinary low-speed building contact. The new top-speed harness tests all seven hulls, and tests mapped Nanpura walls, roof closure and bridge underpass clearance separately.
 - The landmark drone regression now climbs above the built-up section before crossing it. The original test's lower straight-line path encountered collision geometry after V3 introduced drone sweeps. The revised test still completes Dutch Garden through public controls and preserves the discovery after reload.
 - All seven classes retain manual and automatic transmission. The Real Life calibration uses lower steering response and a lower brake-deceleration ceiling. The dry 60 km/h stopping-distance regression verifies a plausible range. Handling and damage are simulator models rather than calibrated reproductions of real vehicles. Service buildings and interiors remain fictional gameplay locations.
@@ -67,14 +71,14 @@ Medium resource snapshots were 18 textures, 82 framebuffers, 1,167 buffers, 27 p
 
 ## Runtime checks
 
-Node 24 completed type checking, the production build and 50 unit tests. The dependency audit reported zero vulnerabilities. The 17 Playwright browser checks passed in installed Chrome and bundled Chromium. The browser checks include the original gameplay flows, business search and corrections, an observed Web Audio signal and mute, and native rendering of locally intercepted GLB, PLY, 3D Tiles with Meshopt content, and Gaussian splat fixtures. The fixture images, meshes and points do not represent surveyed Surat buildings.
+Node 24 completed type checking, the production build and 53 unit tests. The dependency audit reported zero vulnerabilities. In installed Chrome, 18 Playwright checks passed after adding the quiet-exploration control. The 17-check suite passed in bundled Chromium before that control was added. The browser checks include the original gameplay flows, business search and corrections, an observed Web Audio signal and mute, and native rendering of locally intercepted GLB, PLY, 3D Tiles with Meshopt content, and Gaussian splat fixtures. The fixture images, meshes and points do not represent surveyed Surat buildings.
 
 ### Sustained driving
 
 The initial 30-minute shuttle stayed responsive without browser errors after travelling 487 m through three streamed sectors. Its driver overshot a turnaround and spent most of the session stationary. This run measures idle stability after streaming and does not meet the continuous-driving requirement. Post-collection JavaScript heap was about 59.2 MiB initially and 61.2 MiB in the last full sample. The revised test uses signed progress, an explicit stop at each endpoint, and an early failure when motion stalls. [Initial shuttle data](soak-interrupted-driving.json)
 
 ```sh
-SOAK_BRIDGE=1 SOAK_SHUTTLE=1 SOAK_URL=http://localhost:3140 \
+SOAK_BRIDGE=1 SOAK_SHUTTLE=1 SOAK_QUIET=1 SOAK_URL=http://localhost:3140 \
   SOAK_SECONDS=1800 SOAK_REPORT=/tmp/surat-v3-soak.json node scripts/drive-soak.mjs
 ```
 
