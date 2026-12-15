@@ -13,6 +13,7 @@ import { advanceDrive, drivetrain, impactDamage, rideHeight, suspensionVelocity 
 import { pad } from "@/game/gamepad";
 import { Rider } from "./Rider";
 import { roomFloor, serviceSites } from "@/game/services";
+import { protectRecovery } from "@/game/traffic-rules";
 import { announce, useGame, vehicles, type Vehicle } from "@/game/store";
 
 const assetRoot=(process.env.NEXT_PUBLIC_ASSET_URL||"").replace(/\/$/,"");
@@ -118,6 +119,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     const s=state.current;
     s.carYaw=yaw;s.footYaw=yaw;s.lookYaw=0;s.lookPitch=0;s.go=0;s.walkY=0;s.waterTime=0;s.engine=drivetrain();s.previousSpeed=0;s.ground=ground;
     s.saved.set(px,ground+.63,pz);s.lastSafe.copy(s.saved);
+    protectRecovery(px,pz,spec.length,Date.now());
     s.foot.set(px,ground+.88,pz);s.drone.set(px,ground+22,pz);
     target.setTranslation(s.saved,true);target.setLinvel({x:0,y:0,z:0},true);
     target.setRotation(quat.setFromAxisAngle(liftAxis,yaw),true);
@@ -133,12 +135,11 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     if(!s.physicsReady){s.physicsReady=true;restore(x,z,heading,-.14);return;}
 
     if(game.resetVersion!==s.reset){
-      s.reset=game.resetVersion;
+      s.reset=game.resetVersion;s.vehicle=game.fleetVersion;
       useGame.setState({interior:null});
       restore(x,z,heading,groundAt(x,z,20,target));
       announce("Returned to the starting point");
-    }
-    if(game.fleetVersion!==s.vehicle){
+    }else if(game.fleetVersion!==s.vehicle){
       s.vehicle=game.fleetVersion;
       const fresh=s.mode==="drone"?s.drone:s.mode==="walk"?s.foot:vec(target.translation());
       const roads=loader.here(fresh.x,fresh.z)?.r.filter(r=>r[7]>=0)??[];

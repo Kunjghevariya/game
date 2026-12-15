@@ -1,12 +1,12 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { CuboidCollider, RigidBody, type RapierCollider, type RapierRigidBody } from "@react-three/rapier";
+import { CuboidCollider, RigidBody, useBeforePhysicsStep, type RapierCollider, type RapierRigidBody } from "@react-three/rapier";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as T from "three";
 import type { Chunk, Road } from "@/game/geo";
-import { presets, useGame } from "@/game/store";
-import { canCross, followingSpeed, junctionAspect, leftHandOffset } from "@/game/traffic-rules";
+import { presets, useGame, vehicles } from "@/game/store";
+import { canCross, followingSpeed, junctionAspect, leftHandOffset, overlapsRecovery } from "@/game/traffic-rules";
 
 type Lane = {id:string;road:Road; from:Node; to:Node; angle:number; length:number; reverse:boolean};
 type Node = {id:string;x:number; z:number; y:number; lanes:Lane[]; signal:boolean};
@@ -93,13 +93,26 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
   const shapes=useRef<(RapierCollider|null)[]>([]);
   useEffect(()=>{active.current.refresh=100;},[roadMap]);
 
+  // A reset can happen inside the same fixed step, before the render callback moves actors away.
+  useBeforePhysicsStep(()=>{
+    const now=Date.now();
+    for(let i=0;i<carCount;i++){
+      const shape=shapes.current[i];
+      if(!shape?.isEnabled())continue;
+      const {x,z}=shape.translation();
+      if(overlapsRecovery(x,z,now))shape.setEnabled(false);
+    }
+  });
+
   useFrame((_,raw)=>{
     const car=cars.current, cabin=glass.current, headlight=front.current, tail=rear.current;
     const ped=peds.current,head=heads.current,pole=poles.current,bulb=bulbs.current,stripe=stripes.current,legs=limbs.current,wheels=tyres.current;
     if(!car||!cabin||!headlight||!tail||!ped||!head||!pole||!bulb||!stripe||!legs||!wheels)return;
     const state=useGame.getState();
     if(!state.ready||state.paused)return;
-    const [px,pz]=state.point, cfg=presets[state.quality],dt=Math.min(.045,raw), a=active.current;
+    const [px,pz]=state.point, cfg=presets[state.quality],dt=Math.min(.045,raw), a=active.current, now=Date.now();
+    const playerVehicle=vehicles.find(vehicle=>vehicle.id===state.vehicle);
+    const playerBuffer=state.mode==="drive"?Math.max(0,((playerVehicle?.length??4.4)-4.4)*.5):0;
     a.sim+=dt;a.refresh+=dt;
     if(a.refresh>1.5){
       a.refresh=0;
@@ -126,12 +139,16 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
     for(let i=0;i<carCount;i++){
       const actor=carPool.current[i],body=bodies.current[i],shape=shapes.current[i];
       link(actor);
+      if(actor.lane&&overlapsRecovery(actor.x,actor.z,now))actor.lane=null;
       if(i>=cfg.traffic)actor.lane=null;
       else if(!actor.lane||Math.hypot(actor.x-px,actor.z-pz)>225){
         const pick=i<3?a.onRoad[i*2]:undefined;
         actor.lane=pick??a.cars[Math.floor(random(actor)*a.cars.length)]??null;
         actor.t=random(actor)*.71;actor.speed=3+random(actor)*4;
-        if(actor.lane)place(actor,leftHandOffset(actor.lane.road[4],Boolean(actor.lane.road[8])));
+        if(actor.lane){
+          place(actor,leftHandOffset(actor.lane.road[4],Boolean(actor.lane.road[8])));
+          if(Math.hypot(actor.x-px,actor.z-pz)<14||overlapsRecovery(actor.x,actor.z,now))actor.lane=null;
+        }
       }
       if(actor.lane){
         const l=actor.lane,fx=Math.sin(l.angle),fz=Math.cos(l.angle);
@@ -141,11 +158,11 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
         if(aspect==="red"||aspect==="amber"&&remaining>actor.speed*.7||priority&&priority!==actor&&priority.lane?.from!==l.from){
           speed=Math.min(speed,Math.max(0,(remaining-3.2)*1.35));
         }
-        const avoid=(x:number,z:number,range:number,otherSpeed=0)=>{
+        const avoid=(x:number,z:number,range:number,otherSpeed=0,buffer=0)=>{
           const dx=x-actor.x,dz=z-actor.z, ahead=dx*fx+dz*fz;
-          if(ahead>0&&ahead<15&&Math.abs(dx*fz-dz*fx)<range)speed=followingSpeed(speed,ahead,otherSpeed);
+          if(ahead>0&&ahead<15+buffer&&Math.abs(dx*fz-dz*fx)<range)speed=followingSpeed(speed,ahead-buffer,otherSpeed);
         };
-        if(state.altitude<5)avoid(px,pz,state.mode==="walk"?1.2:2.1);
+        if(state.altitude<5)avoid(px,pz,state.mode==="walk"?1.2:2.1,0,playerBuffer);
         for(const other of carPool.current)if(other!==actor&&other.lane&&Math.abs(actor.y-other.y)<2)avoid(other.x,other.z,1.6,Math.cos(other.angle-l.angle)>.6?other.speed:0);
         for(const other of pedPool.current)if(other.lane)avoid(other.x,other.z,1.12);
         actor.braking=speed<actor.speed-.66||speed<.48;
@@ -167,7 +184,7 @@ export function Traffic({chunks}:{chunks:Chunk[]}){
         draw(wheels,i*4+j,x+sx*fore+sz*side,y+(scooter?.23:.31),z+sz*fore-sx*side,angle,visible&&(!scooter||j%2===0)&&(!rickshaw||j!==1),1,scooter?.72:1,scooter?.72:1);
       }
       if(body&&shape){
-        const enabled=visible&&Math.hypot(x-px,z-pz)<95;
+        const enabled=visible&&Math.hypot(x-px,z-pz)<95&&!overlapsRecovery(x,z,now);
         const position={x,y:y+.49,z};
         if(enabled&&!shape.isEnabled())body.setTranslation(position,true);
         if(shape.isEnabled()!==enabled)shape.setEnabled(enabled);

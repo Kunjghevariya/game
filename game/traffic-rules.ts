@@ -15,3 +15,13 @@ export function followingSpeed(currentLimit:number,gap:number,otherSpeed:number)
 export function canCross(aspect:ReturnType<typeof junctionAspect>,nearVehicle:boolean) {
   return aspect==="red"&&!nearVehicle;
 }
+
+export const recoveryZone={x:0,z:0,radius:0,until:0};
+
+export function protectRecovery(x:number,z:number,length:number,now:number){
+  Object.assign(recoveryZone,{x,z,radius:Math.max(7,length*.5+5),until:now+1300});
+}
+
+export function overlapsRecovery(x:number,z:number,now:number){
+  return now<recoveryZone.until&&Math.hypot(x-recoveryZone.x,z-recoveryZone.z)<recoveryZone.radius;
+}
