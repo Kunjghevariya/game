@@ -6,6 +6,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import * as T from "three";
 import { type ChunkLoader } from "@/game/chunks";
 import { chunkAt, insidePolygon, projectOnRoad, type Chunk, type City, type Point, type Road } from "@/game/geo";
+import { speedBreaker } from "@/game/road-detail";
 import { announce, presets, useGame } from "@/game/store";
 import { hdrEnvironments, randomFor as rng, streetArt } from "./WorldArt";
 import { LandmarkScenery } from "./Landmarks";
@@ -159,10 +160,9 @@ function buildChunk(data:Chunk,near:boolean) {
         if(bridge&&near)rails.push({p:[(x+x1)/2+(z1-z)/length*side*(w/2+sidewalk),(y+y1)/2+.72,(z+z1)/2-(x1-x)/length*side*(w/2+sidewalk)],s:[.12,.09,length],r:Math.atan2(x1-x,z1-z)});
       }
     }
-    if(near&&rank>=1&&rank<=2&&length>22&&!bridge&&Math.abs(Math.round(x*7+z*13))%11===0){
-      ribbon(details,r,w*.91,0,.105,curb,.43,.56);
-      for(let i=0;i<6;i++)ribbon(marks,r,.24,(i-2.5)*w*.13,.109,ochre,.432,.557);
-    }
+    const humps=speedBreaker(r);
+    for(const ramp of humps)ribbon(details,ramp,ramp[4],0,0,curb);
+    if(near&&humps.length)for(let i=0;i<6;i++)ribbon(marks,humps[1],.24,(i-2.5)*w*.13,.006,ochre);
     if(near&&rank>=4&&w>11&&!r[8]){
       ribbon(trims,r,.62,0,.10,concrete);
       if(length>8)ribbon(marks,r,.095,.42,.111,ochre);
@@ -248,7 +248,10 @@ const Sector=memo(function Sector({data,detail,collision,art,shadows}: {data:Chu
   useEffect(()=>()=>{for(const value of Object.values(mesh))if(value instanceof T.BufferGeometry)value.dispose();},[mesh]);
   const raised=useMemo(()=>{
     const b=new Batch();
-    for(const r of data.r)if((r[5]>.03||r[6]>.03) && r[7]>=0) ribbon(b,r,r[4]+(r[7]>=2?3:1.6),0,.02,white);
+    for(const r of data.r){
+      if((r[5]>.03||r[6]>.03)&&r[7]>=0)ribbon(b,r,r[4]+(r[7]>=2?3:1.6),0,.02,white);
+      for(const ramp of speedBreaker(r))ribbon(b,ramp,ramp[4],0,0,white);
+    }
     return b.geo();
   },[data]);
   useEffect(()=>()=>raised.dispose(),[raised]);

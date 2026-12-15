@@ -18,6 +18,7 @@ test("legacy saves preserve a starter wallet and damaged vehicles survive a vali
 test("fuel and repair charge only after a valid transaction and preserve the other vehicle state",()=>{
   const garage:GarageSave={balance:90,fleet:{}};
   assert.deepEqual(buy(garage,{fuel:20,condition:44},"fuel"),{outcome:"bought",balance:26,vehicle:{fuel:100,condition:44}});
+  assert.deepEqual(buy(garage,{fuel:34,condition:74},"repair"),{outcome:"bought",balance:51,vehicle:{fuel:34,condition:100}});
   assert.deepEqual(buy({...garage,balance:24},{fuel:21,condition:41},"repair"),{outcome:"funds"});
   assert.deepEqual(buy(garage,{fuel:100,condition:100},"repair"),{outcome:"full"});
   assert.ok(rewards.taxi>0&&rewards.delivery>0&&rewards.landmark>0);

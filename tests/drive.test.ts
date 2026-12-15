@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { advanceDrive, drivetrain, impactDamage, rideHeight, suspensionVelocity } from "../game/drive";
+import { speedBreaker } from "../game/road-detail";
 import { vehicles } from "../game/store";
 
 type DriveInput=Parameters<typeof advanceDrive>[2];
@@ -52,4 +53,14 @@ test("suspension balances gravity at ride height and impacts scale with abrupt s
   assert.equal(suspensionVelocity(2,h+.5,h,1/60),2);
   assert.equal(impactDamage(10,9),0);
   assert.ok(impactDamage(21,5)>20);
+});
+
+test("speed breakers have a smooth rise, raised deck and return to the road",()=>{
+  const ramps=speedBreaker([0,0,0,31,7,0,0,2,0]);
+  assert.equal(ramps.length,3);
+  assert.ok(ramps[0][5]<ramps[0][6]);
+  assert.equal(ramps[0][6],ramps[1][5]);
+  assert.equal(ramps[1][5],ramps[1][6]);
+  assert.ok(ramps[2][5]>ramps[2][6]);
+  assert.deepEqual(speedBreaker([0,0,0,31,7,5.8,5.8,2,0]),[]);
 });

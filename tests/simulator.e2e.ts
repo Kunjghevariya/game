@@ -60,6 +60,7 @@ test("load real PMTiles, route from search, and start and stop mission activity"
   await dialog.getByRole("button",{name:/Surat Castle.*Historic Site/i}).first().click();
   await expect(dialog.locator(".destination-card")).toContainText(/km by road/i);
   await expect(dialog.locator(".map-pin")).toBeVisible();
+  await expect.poll(async()=>Promise.all(page.workers().map(worker=>worker.evaluate(()=>self.name).catch(()=>"")))).toContain("Surat routing");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(page.locator(".route-hud")).toContainText("Surat Castle");
@@ -148,6 +149,7 @@ test("finish a landmark hunt by flying to Dutch Garden and keep the discovery af
 test("Gujarati and Hindi settings survive reload and photo mode downloads a PNG",async({page})=>{
   const faults:string[]=[];
   page.on("pageerror",e=>faults.push(e.message));
+  page.on("console",message=>{if(message.type()==="error"&&message.text().includes("Shader Error"))faults.push(message.text());});
   await boot(page);
   await page.getByRole("button",{name:"Settings",exact:true}).click();
   await page.getByRole("button",{name:"ગુજરાતી",exact:true}).click();
@@ -241,4 +243,27 @@ test("optional weather applies a requested monsoon snapshot and standard gamepad
     const pad=navigator.getGamepads()[0]!;
     Object.assign(pad.buttons[7],{pressed:false,value:0});
   });
+});
+
+test("all seven vehicle assets load and move under their own power",async({page})=>{
+  const faults:string[]=[];
+  const requested=new Set<string>();
+  page.on("pageerror",e=>faults.push(e.message));
+  page.on("response",r=>{
+    if(r.ok()&&r.url().includes("/models/"))requested.add(new URL(r.url()).pathname);
+  });
+  await boot(page);
+  for(const [name,id] of [
+    ["Pulse GT","sports"],["Apex 900","motorcycle"],["Terra X","suv"],["Metro S","sedan"],
+    ["Tempo","scooter"],["Surat Auto","rickshaw"],["Tapi Transit","bus"],
+  ]){
+    const card=page.getByRole("button",{name:new RegExp(`^Select ${name},`)});
+    await card.click();
+    await expect(card).toHaveAttribute("aria-pressed","true");
+    await page.keyboard.press("r");
+    await accelerate(page);
+    await brake(page);
+    await expect.poll(()=>requested.has(`/models/${id}.glb`)).toBe(true);
+  }
+  expect(faults).toEqual([]);
 });

@@ -3,7 +3,8 @@ import {mkdir,writeFile} from "node:fs/promises";
 const require=createRequire(process.cwd()+"/package.json");
 const {chromium}=require("playwright");
 const url=process.env.BENCH_URL||"http://localhost:3140";
-const dir=process.env.BENCH_DIR||"/tmp/surat-v2-evidence/before";
+const dir=process.env.BENCH_DIR||"/tmp/surat-v2-evidence/run";
+const quality=process.env.BENCH_QUALITY||"";
 const browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL||"chrome",args:["--enable-webgl","--ignore-gpu-blocklist","--enable-precise-memory-info"]});
 await mkdir(dir,{recursive:true});
 try{
@@ -14,6 +15,8 @@ try{
  let transferred=0;const errors=[];
  cdp.on("Network.loadingFinished", x=>transferred+=x.encodedDataLength);
  page.on("pageerror",e=>errors.push(e.message));
+ page.on("console",message=>{if(message.type()==="error"&&message.text().includes("Shader Error"))errors.push(message.text());});
+ if(quality)await page.addInitScript(value=>localStorage.setItem("surat-settings-v1",JSON.stringify({quality:value})),quality);
  await page.addInitScript(()=>{
   const probe=window.suratProbe={frames:[],draws:[],mark:0,renderer:"",size:[0,0]};
   let count=0;
@@ -71,7 +74,14 @@ try{
  await page.keyboard.down("w");await page.waitForTimeout(820);await page.keyboard.up("w");
  await page.screenshot({path:dir+"/day.png"});
  const day=await measurement("day");
- if(!mobile){
+ let monsoon;
+ if(process.env.BENCH_MONSOON==="1"){
+   await setTime(17.35,"Monsoon");
+   await page.keyboard.down("w");await page.waitForTimeout(800);await page.keyboard.up("w");
+   await page.screenshot({path:dir+"/monsoon.png"});
+   monsoon=await measurement("monsoon");
+ }
+ if(!mobile&&!quality){
    await page.keyboard.press("r");await setTime(21);
    await page.keyboard.press("l");await page.keyboard.down("w");await page.waitForTimeout(850);await page.keyboard.up("w");
    await page.screenshot({path:dir+"/night.png"});
@@ -91,7 +101,8 @@ try{
    await map.locator(".map-pin").waitFor({state:"visible"});
    await page.waitForTimeout(600);await page.screenshot({path:dir+"/gps.png"});
  }
- const summary={url,viewport:mobile?"390x844 touch emulation":"1440x900",readyMs,initialBytes,day,errors};
+ const summary={url,quality:quality||"default",viewport:mobile?"390x844 touch emulation":"1440x900",readyMs,initialBytes,day,monsoon,errors};
  await writeFile(dir+"/metrics.json",JSON.stringify(summary,null,2)+"\n");
  console.log(JSON.stringify(summary));
+ if(errors.length)process.exitCode=1;
 }finally{await browser.close();}

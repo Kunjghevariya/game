@@ -11,3 +11,6 @@ coverage/
 .vercel/
 public/workers/
 public/data.next/
+
+public/data.next-*/
+public/data.previous-*/

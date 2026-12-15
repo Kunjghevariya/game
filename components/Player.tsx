@@ -401,7 +401,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       const kmh=mode==="drive"?Math.round(Math.hypot(velocity.x,velocity.z)*3.6):mode==="drone"&&pressed("KeyW","KeyA","KeyS","KeyD")?(pressed("ShiftLeft","ShiftRight")?151:83):0;
       const hourTick=clock.elapsedTime-s.hourTick;s.hourTick=clock.elapsedTime;
       const gear=mode!=="drive"?"N":s.engine.gear===-1?"R":s.engine.gear===0||(kmh<2&&!s.driveLoad&&game.transmission==="Automatic")?"N":String(s.engine.gear);
-      const fuel=mode==="drive"&&!game.paused?Math.max(0,game.fuel-Math.min(.25,hourTick)*(.003+s.driveLoad*.026+Math.abs(s.go)*.0004)):game.fuel;
+      const fuel=mode==="drive"&&!game.paused?Math.max(0,game.fuel-Math.min(.25,hourTick)*(.004+s.driveLoad*.031+Math.abs(s.go)*.0005)):game.fuel;
       const nearService=sites.find(site=>Math.hypot(position.x-site.point[0],position.z-site.point[1])<16)??null;
       useGame.setState({nearService,
         point:[position.x,position.z],speed:kmh,rpm:mode==="drive"?s.engine.rpm:0,fuel,slip:s.slip,driveLoad:s.driveLoad,braking:s.braking,
