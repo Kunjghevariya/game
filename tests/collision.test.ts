@@ -152,4 +152,9 @@ test("the mapped flyover section that stopped the shuttle keeps its inner lane o
   const edge=blocked[4]/2+1.55-.13;
   assert.deepEqual(exposedBridgeEdge(blocked,-edge,network),[]);
   assert.deepEqual(exposedBridgeEdge(blocked,edge,network),[blocked]);
+  const lowerRamp=network.find(road=>road[0]===-1513.7&&road[1]===-334.6&&road[5]===4.1);
+  assert.ok(lowerRamp);
+  const inner=exposedBridgeEdge(lowerRamp,-edge,network);
+  assert.ok(inner.length>0&&inner.every(road=>road[6]+.82<5.8));
+  assert.deepEqual(exposedBridgeEdge(lowerRamp,edge,network),[lowerRamp]);
 });

@@ -20,13 +20,17 @@ export function roadSlice(road:Road,from:number,to:number):Road {
     y+(yy-y)*from,y+(yy-y)*to,rank,direction];
 }
 
-export function sameLevelRoadAt(x:number,z:number,y:number,roads:Road[],exclude:Road){
+export function roadInHeightRange(x:number,z:number,minimum:number,maximum:number,roads:Road[],exclude:Road){
   return roads.some(road=>{
     if(road===exclude||road[7]<0)return false;
-    if(y<Math.min(road[5],road[6])-.58||y>Math.max(road[5],road[6])+.58)return false;
+    if(maximum<Math.min(road[5],road[6])||minimum>Math.max(road[5],road[6]))return false;
     const hit=projectOnRoad(x,z,road);
-    return Math.abs(hit.y-y)<.58&&hit.distance<road[4]*.5+.27;
+    return hit.y>=minimum&&hit.y<=maximum&&hit.distance<road[4]*.5+.27;
   });
+}
+
+export function sameLevelRoadAt(x:number,z:number,y:number,roads:Road[],exclude:Road){
+  return roadInHeightRange(x,z,y-.58,y+.58,roads,exclude);
 }
 
 export function overheadRoadAt(x:number,z:number,y:number,roads:Road[],exclude?:Road){
@@ -46,10 +50,12 @@ export function exposedBridgeEdge(road:Road,offset:number,network:Road[]):Road[]
   const spans:Road[]=[];
   let start:number|null=null;
   for(let i=0;i<count;i++){
-    const blocked=[.13,.5,.87].some(fraction=>{
+    const blocked=[0,.5,1].some(fraction=>{
       const along=(i+fraction)/count;
-      return sameLevelRoadAt(road[0]+dx*along+nx*offset,road[1]+dz*along+nz*offset,
-        road[5]+(road[6]-road[5])*along,network,road);
+      const y=road[5]+(road[6]-road[5])*along;
+      // A lower ramp's guard can still project above the neighboring deck.
+      return roadInHeightRange(road[0]+dx*along+nx*offset,road[1]+dz*along+nz*offset,
+        y-3.22,y+.86,network,road);
     });
     if(blocked&&start!==null){
       spans.push(roadSlice(road,start,i/count));start=null;

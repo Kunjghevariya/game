@@ -7,7 +7,7 @@ import * as T from "three";
 import { type ChunkLoader } from "@/game/chunks";
 import { chunkAt, insidePolygon, projectOnRoad, type Chunk, type City, type Point, type Road } from "@/game/geo";
 import { CollisionGeometry } from "@/game/collision";
-import { exposedBridgeEdge, overheadRoadAt, sameLevelRoadAt, speedBreaker } from "@/game/road-detail";
+import { exposedBridgeEdge, overheadRoadAt, roadInHeightRange, sameLevelRoadAt, speedBreaker } from "@/game/road-detail";
 import { presets, useGame } from "@/game/store";
 import { hdrEnvironments, randomFor as rng, streetArt } from "./WorldArt";
 import { ReconstructedStreets } from "./Reconstruction";
@@ -156,7 +156,7 @@ function buildChunk(data:Chunk,near:boolean,realLife:boolean,trees:Point[], meta
     const tint=asphalt[Math.max(0,rank)];
     if(bridge&&y>1.9&&y1>1.9&&length>14&&Math.round(Math.abs(x+z))%3===0){
       const mx=(x+x1)*.5,mz=(z+z1)*.5,top=(y+y1)*.5-.28;
-      if(!sameLevelRoadAt(mx,mz,0,network,r))rails.push({p:[mx,(top-.15)*.5,mz],s:[1.35,top+.15,1.35]});
+      if(!roadInHeightRange(mx,mz,-.65,top+.08,network,r))rails.push({p:[mx,(top-.15)*.5,mz],s:[1.35,top+.15,1.35]});
     }
     if(rank<0) {ribbon(trims,r,w,0,.028,curb);continue;}
     const asphaltY=.035+(rank+1)*.004;
