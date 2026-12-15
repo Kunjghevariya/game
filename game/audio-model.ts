@@ -43,3 +43,38 @@ export function spatialSample(ear:Listener,emitter:Emitter,reach:number){
     lowPass:emitter.blocked?820:5800,
   };
 }
+
+export type Recording = {
+  id:string; file:string; slot:string; rpm?:number; level:number;
+  author:string; licence:string; reference:string; capturedAt:string;
+};
+
+export function rpmCrossfade(takes:Recording[], rpm:number) {
+  if(!takes.length)return [];
+  const at=normalizedLevel(rpm,0);
+  const right=takes.findIndex(take=>(take.rpm??0)>at);
+  if(right===0)return [{take:takes[0],mix:1}];
+  if(right<0)return [{take:takes[takes.length-1],mix:1}];
+  const left=takes[right-1],next=takes[right];
+  const fraction=(at-left.rpm!)/(next.rpm!-left.rpm!);
+  return [{take:left,mix:Math.cos(fraction*Math.PI/2)},{take:next,mix:Math.sin(fraction*Math.PI/2)}];
+}
+
+export function recordingRate(recorded:number, target:number) {
+  return Math.max(.66,Math.min(1.52,(target+.16)/(recorded+.16)));
+}
+
+export function boundedAudioCache<T>(limit:number) {
+  const entries=new Map<string,T>();
+  return {get(key:string,load:()=>T){
+    if(entries.has(key)){
+      const value=entries.get(key)!;
+      entries.delete(key);entries.set(key,value);
+      return value;
+    }
+    const value=load();
+    entries.set(key,value);
+    if(entries.size>limit)entries.delete(entries.keys().next().value!);
+    return value;
+  },clear(){entries.clear();}};
+}
