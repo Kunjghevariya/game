@@ -61,21 +61,25 @@ Short comparison runs used Apple M3 Metal in system Chrome, a 1440×900 viewport
 | Run | FPS | Median / p95 frame | Median game draws | JS heap | First 5 seconds | Sector p50 / p95 |
 | --- | ---: | --- | ---: | ---: | ---: | --- |
 | V2 Medium chase | 60.0 | 16.7 / 16.7 ms | 382 | 67.4 MiB | 1.99 MB | 8.7 / 18.4 ms |
-| V3 Medium chase | 60.0 | 16.7 / 16.7 ms | 386 | 101.3 MiB | 2.04 MB | 6.9 / 13.6 ms |
-| V3 High Real Life cockpit | 60.0 | 16.7 / 16.8 ms | 186 | 125.4 MiB | 2.04 MB | 5.9 / 9.7 ms |
-| V3 High Real Life cockpit, Monsoon | 60.0 | 16.7 / 16.8 ms | 169 | 106.7 MiB | Shared High session | Shared High session |
+| V3 Medium chase | 60.0 | 16.7 / 16.7 ms | 385 | 93.6 MiB | 2.04 MB | 5.3 / 13.8 ms |
+| V3 High Real Life cockpit | 60.0 | 16.7 / 16.7 ms | 189 | 109.2 MiB | 2.04 MB | 6.1 / 12.0 ms |
+| V3 High Real Life cockpit, Monsoon | 60.0 | 16.7 / 16.8 ms | 168 | 113.0 MiB | Shared High session | Shared High session |
 
-Medium resource snapshots were 18 textures, 82 framebuffers, 1,167 buffers, 27 programs and 528 vertex arrays on V2, and 18 textures, 82 framebuffers, 1,197 buffers, 27 programs and 536 vertex arrays on V3. The cockpit views look at a different part of the scene and include periodic mirror renders. Their draw counts are not a preset-to-preset cost comparison. The median frame rate stayed at the display's 60 Hz ceiling in these windows. Short samples and WebGL handle counts do not establish sustained performance. Physical mobile power, thermal behavior and frame rates were not measured. Touch controls were exercised in browser emulation.
+Medium resource snapshots were 18 textures, 82 framebuffers, 1,167 buffers, 27 programs and 528 vertex arrays on V2, and 18 textures, 82 framebuffers, 1,241 buffers, 34 programs and 574 vertex arrays on V3. The cockpit draws cover a different camera view and include periodic mirror renders. The frame rate stayed at the display's 60 Hz ceiling in these short windows. Touch controls were exercised in browser emulation. Physical mobile power, thermal behavior and frame rates remain unmeasured.
 
 [First baseline metrics](before.json) · [Instrumented baseline](before-gpu.json) · [V3 Medium metrics](after.json) · [V3 High cockpit metrics](after-real-life.json)
 
 ## Runtime checks
 
-Node 24 completed type checking, the production build and 53 unit tests. The dependency audit reported zero vulnerabilities. In installed Chrome, 18 Playwright checks passed after adding the quiet-exploration control. The 17-check suite passed in bundled Chromium before that control was added. The browser checks include the original gameplay flows, business search and corrections, an observed Web Audio signal and mute, and native rendering of locally intercepted GLB, PLY, 3D Tiles with Meshopt content, and Gaussian splat fixtures. The fixture images, meshes and points do not represent surveyed Surat buildings.
+Node 24 completed type checking, the production build and 53 unit tests. The dependency audit reported zero vulnerabilities. All 18 Playwright checks passed in both installed Chrome and bundled Chromium on the build with the source-tagged pilot gable. The browser checks include the original gameplay flows, business search and corrections, quiet exploration, an observed Web Audio signal and mute, and native rendering of locally intercepted GLB, PLY, 3D Tiles with Meshopt content, and Gaussian splat fixtures. The fixture images, meshes and points are synthetic test assets.
 
 ### Sustained driving
 
 The initial 30-minute shuttle stayed responsive without browser errors after travelling 487 m through three streamed sectors. Its driver overshot a turnaround and spent most of the session stationary. This run measures idle stability after streaming and does not meet the continuous-driving requirement. Post-collection JavaScript heap was about 59.2 MiB initially and 61.2 MiB in the last full sample. The revised test uses signed progress, an explicit stop at each endpoint, and an early failure when motion stalls. [Initial shuttle data](soak-interrupted-driving.json)
+
+The revised shuttle passed on `0218a71`, the build with the final flyover clearance fix. Installed Chrome used an Apple M3 at 1440×900 with Medium graphics, the standard chase camera and simulated traffic and pedestrians disabled. A virtual gamepad drove the Pulse GT forward and in reverse on a mapped 292 m bridge section. It covered 10.58 km across three 256 m sectors in 30 minutes, completed 36 legs and spent 94.8% of the session above 5 km/h. It recorded zero resets, recovery manoeuvres and page errors. The subsequent pilot gable is outside the course and was verified in the later browser suite. [Completed shuttle data](soak-ramp-clearance.json)
+
+Across the 59 driving telemetry windows, the median window averaged 59.8 FPS and had a 16.7 ms p95 frame time. The highest window p95 was 16.8 ms. Post-collection JavaScript heap was 60.8 MiB at setup and 65.7 MiB in the last full sample. It stayed between 63.3 and 66.3 MiB in the final ten minutes. The 62 sector requests measured 6.3 ms p50 and 15.2 ms p95. Other browser tests overlapped the early part of the run. These measurements cover this bridge corridor and graphics configuration.
 
 ```sh
 SOAK_BRIDGE=1 SOAK_SHUTTLE=1 SOAK_QUIET=1 SOAK_URL=http://localhost:3140 \
