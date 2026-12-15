@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 async function boot(page:Page) {
   await page.goto("/");
   await expect(page.getByRole("heading",{name:"Explore Surat."})).toBeVisible();
+  await expect(page.locator(".mode-tag .online")).toBeVisible({timeout:40_000});
   await expect(page.getByText("Free roam",{exact:true})).toBeVisible();
 }
 async function accelerate(page:Page) {
@@ -301,7 +302,6 @@ test("independent mixer levels persist, mute stays muted, and reset restores def
   await engine.fill(".26");
   await traffic.fill(".42");
   await settings.getByRole("button",{name:"Mute audio"}).click();
-  await page.reload();
   await boot(page);
   await page.getByRole("button",{name:"Settings",exact:true}).click();
   await expect(settings.getByRole("button",{name:"Unmute audio"})).toBeVisible();

@@ -5,6 +5,7 @@ import { performance } from "node:perf_hooks";
 
 const url=process.env.SOAK_URL||"http://localhost:3144";
 const seconds=Number(process.env.SOAK_SECONDS||1800);
+const shuttle=process.env.SOAK_SHUTTLE==="1";
 const out=process.env.SOAK_REPORT||"/tmp/surat-real-life-v3/soak.json";
 const roads=JSON.parse(await readFile("public/data/roads.json","utf8"));
 const nodes=new Map();
@@ -43,6 +44,57 @@ function nextLane(edge){
     return evalLane(curr)<evalLane(best)?curr:best;
   });
 }
+function surveyedCourse(start,first){
+  const path=[{x:start.x,z:start.z,d:0}];
+  let edge=first;
+  const courseLength=292;
+  const used=new Set();
+  while(edge&&path.at(-1).d<courseLength&&!used.has(edge.a)){
+    const a=nodes.get(edge.a),b=nodes.get(edge.b);
+    const fx=Math.sin(edge.yaw),fz=Math.cos(edge.yaw);
+    const lateral=Math.min(2.4,edge.width*.135);
+    const end={x:b.x+fz*lateral,z:b.z-fx*lateral};
+    const last=path.at(-1),stride=dist(last,end);
+    const span=Math.min(stride,courseLength-last.d);
+    if(stride>1)for(let d=4;d<=span+4;d+=4){
+      const amount=Math.min(d,span),t=amount/stride;
+      path.push({x:last.x+(end.x-last.x)*t,z:last.z+(end.z-last.z)*t,d:last.d+amount});
+      if(amount===span)break;
+    }
+    used.add(edge.a);
+    edge=b.lanes.filter(next=>!used.has(next.b)&&next.rank>=3)
+      .sort((l,r)=>Math.abs(shortestAngle(l.yaw-edge.yaw))-Math.abs(shortestAngle(r.yaw-edge.yaw)))[0]
+      ??nextLane(edge);
+  }
+  if(path.at(-1).d<266)throw new Error("The surveyed path has insufficient continuous road geometry");
+  return path;
+}
+
+function followCourse(path,position,course){
+  let closest=course.index,dist2=Infinity;
+  for(let i=Math.max(0,course.index-11);i<Math.min(path.length,course.index+13);i++){
+    const d=dist(path[i],position);
+    if(d<dist2){closest=i;dist2=d;}
+  }
+  course.index=closest;
+  const back=course.reverse, endpoint=back?0:path.length-1;
+  const remaining=Math.abs(path[endpoint].d-path[closest].d);
+  if(remaining<4.4&&position.speed<3){
+    course.reverse=!back;course.legs++;
+    return [0,0,0];
+  }
+  const step=Math.max(1,Math.round(position.speed*.067)+1);
+  const index=Math.max(0,Math.min(path.length-1,closest+(back?-1:1)*step));
+  const aim=path[index];
+  const direction=Math.atan2(aim.x-position.x,aim.z-position.z)+(back?Math.PI:0);
+  const heading=shortestAngle(direction-position.yaw);
+  const steer=Math.max(-1,Math.min(1,heading*1.75))*(back?-1:1);
+  const target=Math.min(back?18:33,Math.max(3,remaining*1.8),Math.abs(heading)>.39?13:36);
+  const drive=position.speed<target?Math.max(.22,Math.min(.68,(target-position.speed)*.11)):0;
+  const brake=position.speed>target+2.4?.43:0;
+  return back?[steer,brake,drive]:[steer,drive,brake];
+}
+
 const browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL||"chrome",args:[
   "--enable-webgl","--ignore-gpu-blocklist","--enable-precise-memory-info","--js-flags=--expose-gc",
 ]});
@@ -111,7 +163,7 @@ try{
     },control);
   }
   if(process.env.SOAK_BRIDGE==="1"){
-    const anchor={x:-1421,z:-405};
+    const anchor=shuttle?{x:-1424,z:-389}:{x:-1421,z:-405};
     await page.keyboard.press("f");
     const height=page.getByLabel("Drone altitude",{exact:true});
     await height.waitFor();
@@ -148,6 +200,9 @@ try{
     report.bridgeStart=[position.x,position.z];
   }
   let p=await readState(),edge=closest(p);
+  const course={index:0,reverse:false,legs:0};
+  const path=shuttle&&edge?surveyedCourse(p,edge):null;
+  if(path)report.course={distance:path.at(-1).d,start:[path[0].x,path[0].z],end:[path.at(-1).x,path.at(-1).z]};
   let recovery=0, stalled=0, move=0, resetCooldown=0;
   let lastProgress={...p}, progressAt=performance.now();
   const origin={...p};
@@ -169,7 +224,7 @@ try{
     if(dist(p,lastProgress)>7){lastProgress={...p};progressAt=now;}
     cells.add(cell);
     if(cell!==lastSector){console.log(JSON.stringify({entered:cell,at:[Math.round(p.x),Math.round(p.z)]}));lastSector=cell;}
-    if(now-progressAt>17_000&&now>=resetCooldown){
+    if(!path&&now-progressAt>17_000&&now>=resetCooldown){
       if(edge)detours.add(edge.b);
       for(const node of detours)visits.set(node,Math.max(12,visits.get(node)??0));
       console.log(JSON.stringify({recovery:[Math.round(p.x),Math.round(p.z)],yaw:p.yaw,edge}));
@@ -186,6 +241,10 @@ try{
       await page.waitForTimeout(400);
       continue;
     }
+    if(path){
+      control=followCourse(path,p,course);
+      report.courseLegs=course.legs;
+    }else{
     if(!edge)edge=closest(p);
     if(edge){
       const a=nodes.get(edge.a),b=nodes.get(edge.b);
@@ -215,6 +274,7 @@ try{
       if(stalled>2.1&&recovery<=0)recovery=now+1450;
       if(recovery>0&&now<recovery)control=[steer>=0?-.92:.92,0,.76];
       else if(recovery>0){recovery=0;stalled=0;edge=closest(p,edge);}
+    }
     }
     if(now-start>=profileAt*1000){
       profileAt+=30;
