@@ -1,0 +1,24 @@
+{
+  "url": "http://localhost:3140",
+  "quality": "default",
+  "viewport": "1440x900",
+  "readyMs": 1533,
+  "initialBytes": 1994062,
+  "day": {
+    "fps": 60,
+    "medianMs": 16.699999999999818,
+    "p95Ms": 16.799999999999272,
+    "drawsMedian": 382,
+    "drawsP95": 384,
+    "heapMiB": 70.05999374389648,
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+    "drawingBuffer": [
+      1041,
+      566
+    ],
+    "sectors": 25,
+    "sectorMedianMs": 6.5,
+    "sectorP95Ms": 13.100000001490116
+  },
+  "errors": []
+}

@@ -23,4 +23,19 @@ The seven street vehicles, the driver, street furniture, skies, water, building 
 - [Lucide](https://lucide.dev/license) provides interface icons under the ISC licence, with Feather-derived icons covered by the MIT licence.
 - [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js/blob/main/LICENSE.txt) is BSD-3-Clause. Its browser worker is served locally from the installed distribution.
 
-Traffic volume, pedestrian movement, signal timing, and environmental conditions are generated during play. The simulator uses no live traffic feed.
+### Cinematic v2 assets and references
+
+The facade and sign atlases, PBR surface textures, HDR sky reflection maps, vehicle clearcoat materials, rider, shops, vendor stand, service rooms, and additional sound loops were produced for the project. The optional enhanced renderer derives ambient occlusion from scene depth and picks bright pixels for bloom. No photographic textures or models from the references are bundled.
+
+| Reference | Attribution and use |
+| --- | --- |
+| [Surat Fort, front View](https://commons.wikimedia.org/wiki/File:Surat_Fort,_front_View.jpg) | H.G. Rawlinson, public-domain historic photograph used as a visual reference for the parapets and bastions |
+| [Historic plan of the Castle of Surat](https://commons.wikimedia.org/wiki/File:Plan_of_the_Castle_of_Surat_-_btv1b8593140k.jpg) | Bibliothèque nationale de France, public-domain plan used as spatial inspiration |
+| [Gopi Talav photograph](https://commons.wikimedia.org/wiki/File:GOPI_TALAV.jpg) | Nikunjbohra, CC BY-SA 4.0, reference for railings and lakeside colours |
+| [Cable Bridge Surat India](https://commons.wikimedia.org/wiki/File:Cable_Bridge_Surat_India.jpg) | Pravega, CC0 1.0, reference for the cable fans and pylons |
+| [Surat heritage and visitor sites](https://surat.nic.in/places-of-interest/) | District Surat. Descriptive context for garden and lakeside scenery |
+| [Open-Meteo](https://open-meteo.com/en/docs) | Optional current weather snapshot, CC BY 4.0 data. The free service is subject to its non-commercial terms |
+
+Gujarati and Hindi text use [Noto Sans Gujarati](https://fonts.google.com/noto/specimen/Noto+Sans+Gujarati) and [Noto Sans Devanagari](https://fonts.google.com/noto/specimen/Noto+Sans+Devanagari) under SIL Open Font License 1.1. Other font attributions appear above.
+
+Landmark structures and landscape are original interpretive models at mapped locations. The gameplay locations and prices for fuel, repairs, and indoor visits are fictional. Traffic volume, pedestrian movement, signal timing, and simulated environmental conditions are generated during play. The simulator uses no live traffic feed.

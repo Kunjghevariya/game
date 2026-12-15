@@ -1,6 +1,6 @@
-# Surat Open World
+# Surat Open World 2.0
 
-Drive, walk, or fly through an original browser-based recreation of Surat, Gujarat. The world starts in Nanpura and uses metre-scale geography for the Tapi River, mapped roads, flyovers, buildings, and parks. Traffic, pedestrians, and weather are simulated.
+Drive, walk, or fly through an original browser-based recreation of Surat, Gujarat. The world starts in Nanpura and uses metre-scale geography for the Tapi River, mapped roads, flyovers, buildings, and parks. Traffic and pedestrians are simulated. The game uses simulated weather by default, with a settings action to copy current Surat conditions from Open-Meteo.
 
 ## Play locally
 
@@ -27,9 +27,16 @@ Open [the local simulator](http://localhost:3000). The game starts in a Pulse GT
 | Shift | Sprint or boost the drone |
 | F / Q | Toggle drone / descend |
 | R | Return to the starting point |
-| Esc | Pause |
+| G | Fuel and repair services |
+| P | Photo mode |
+| Comma / period | Shift down / up in Manual transmission |
+| Esc | Pause or close the active menu |
 
-On a touch screen, use the directional and action buttons below the scene. Settings provides Low, Medium, High, and Ultra graphics presets, audio volume, weather, time, and the automatic day and night cycle.
+On a touch screen, use the directional and action buttons below the scene. Settings provides four graphics presets, English, ગુજરાતી, हिन्दी, audio, weather, time, and automatic or manual transmission. High and Ultra enable configurable contact shading and bloom on WebGL devices with floating-point render targets.
+
+With a standard-mapped gamepad, use the left stick to steer or move, the right stick to look, the right and left triggers to accelerate and brake, A to handbrake or jump, B to enter or exit, X to switch cameras, and Y to fly. Start pauses, Back opens the map, the bumpers toggle headlights and horn, and the directional pad controls shifts, services and photo mode.
+
+Mission rewards pay virtual credits. Stop near a fuel or repair station to spend them, or walk to Nanpura Motor Works or Dutch Garden Pavilion and press **E** at the entrance. Photo mode freezes the simulation and downloads the unadorned 3D view as a PNG.
 
 - **Free roam** includes driving, motorcycling, walking, and drone flight.
 - **Taxi shift** asks you to pick up a passenger and stop at the drop-off.
@@ -51,7 +58,7 @@ On a touch screen, use the directional and action buttons below the scene. Setti
 | `tests/` | Unit, data, and browser gameplay tests |
 | `docs/` | Data attribution and R2 configuration |
 
-The renderer streams sectors around the active player, keeps a bounded CPU cache, detaches distant Rapier colliders, and uses simplified materials and fewer props at distance. Nearby atmosphere, traffic, pedestrians, and street furniture reuse object pools and instanced meshes. Navigation loads the compact road graph on the first route request. The minimap and city map range-read the separate PMTiles archive.
+The renderer streams sectors around the active player, keeps a bounded CPU cache, detaches distant Rapier colliders, and uses simplified materials and fewer props at distance. Nearby atmosphere, traffic, pedestrians, and street furniture reuse object pools and instanced meshes. Navigation loads and solves the compact road graph in a worker on the first route request, with a main-thread fallback. The minimap and city map range-read the separate PMTiles archive.
 
 ## GIS and assets
 
@@ -76,6 +83,17 @@ npm run gis -- --globfp
 
 For another clipped height extract, pass `GLOBFP_GEOJSON` and set `GLOBFP_HEIGHT_FIELD` to its metre-valued height column when the column differs from `height`. The city manifest tracks each building height source. See [data and asset attribution](docs/ATTRIBUTION.md) for coverage, releases, licensing, and model limitations.
 
+### Expansion extracts
+
+```sh
+npm run gis -- --region=vesu --dry-run
+npm run gis -- --region=dumas-road --dry-run
+npm run gis -- --region=diamond-bourse --osm-only
+npm run gis -- --region=municipal-envelope --dry-run
+```
+
+Each region writes a separate manifest, sector directory, road graph and PMTiles archive under `.gis/regions/`. A named extract uses the same projection and sector size as the packaged city. Use `--out=PATH` to change the destination and `--bbox=west,south,east,north` for a custom rectangle. The municipal envelope is a planning rectangle and extends beyond administrative boundaries. The playable app still ships the original Surat extract. [Surat Municipal Corporation zone map](https://www.suratmunicipal.gov.in/Content/Documents/Downloads/SMC_VIKASYATRA_2026.pdf#page=169)
+
 ## Test and build
 
 ```sh
@@ -88,13 +106,17 @@ npm run test:e2e
 
 If Chrome is already installed, run `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`. Playwright starts the production app on port 3141. To test an already-running instance, set `PLAYWRIGHT_BASE_URL`. Start the production app interactively with `npm start`.
 
+[Baseline audit](docs/cinematic-v2/AUDIT.md) · [Verification and performance report](docs/cinematic-v2/VERIFICATION.md)
+
 ## Hosting
 
 Import the repository as a Next.js project in Vercel. The supplied [Vercel configuration](vercel.json) installs and builds the app, then serves the bundled map and assets.
 
 Cloudflare R2 and Supabase are optional. Copy [.env.example](.env.example) to `.env.local` to configure them.
 
-- **Cloudflare R2.** Upload `public/data/` to a `data/` prefix and upload `public/models/`, `public/garage/`, and `public/audio/` under the corresponding prefixes. Set `NEXT_PUBLIC_CITY_DATA_URL` to the public data-prefix URL and `NEXT_PUBLIC_ASSET_URL` to the origin or prefix containing the other three folders. Apply the [example CORS policy](docs/r2-cors.json) after setting the allowed origins. Confirm that a browser-origin request with `Range: bytes=0-126` receives HTTP 206 and a usable `Content-Range` header. [Cloudflare R2 CORS documentation](https://developers.cloudflare.com/r2/buckets/cors/)
-- **Supabase.** Apply [the database schema](supabase/schema.sql), enable anonymous Auth, and set the project URL and publishable key. Settings then offers **Sync progress**. The anonymous save is tied to its browser session. [Supabase anonymous Auth](https://supabase.com/docs/guides/auth/auth-anonymous)
+- **Cloudflare R2.** Upload `public/data/` to a `data/` prefix and upload `public/models/`, `public/garage/`, and `public/audio/` under the corresponding prefixes. Set `NEXT_PUBLIC_CITY_DATA_URL` to the public data-prefix URL and `NEXT_PUBLIC_ASSET_URL` to the origin or prefix containing the other three folders. Apply the [example CORS policy](docs/r2-cors.json) after setting the allowed origins. Run `node scripts/verify-assets.mjs DATA_URL ASSET_URL APP_ORIGIN` to check browser preflight, a PMTiles byte range, the ETag and public cache TTLs. [Cloudflare R2 CORS documentation](https://developers.cloudflare.com/r2/buckets/cors/)
+- **Supabase.** Apply [the database schema](supabase/schema.sql) followed by [the atomic save migration](supabase/merge_progress.sql), enable anonymous Auth, and set the project URL and publishable key. Existing deployments can apply just the migration. Settings then offers **Sync progress**. The anonymous save is tied to its browser session. The wallet and individual vehicle status stay in the local save. [Supabase anonymous Auth](https://supabase.com/docs/guides/auth/auth-anonymous)
 
 Vercel, R2, and Supabase configuration ships in the repository. The default local installation requires none of those services.
+
+Open-Meteo uses fixed Surat coordinates and makes a request only when selected. Set `NEXT_PUBLIC_OPEN_METEO_ENABLED=false` if using a distribution that does not meet the free service terms. [Open-Meteo terms](https://open-meteo.com/en/terms)
