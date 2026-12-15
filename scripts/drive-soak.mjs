@@ -1,0 +1,247 @@
+import { chromium } from "playwright";
+import { mkdir,readFile,writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { performance } from "node:perf_hooks";
+
+const url=process.env.SOAK_URL||"http://localhost:3144";
+const seconds=Number(process.env.SOAK_SECONDS||1800);
+const out=process.env.SOAK_REPORT||"/tmp/surat-real-life-v3/soak.json";
+const roads=JSON.parse(await readFile("public/data/roads.json","utf8"));
+const nodes=new Map();
+const key=(x,z,y)=>`${Math.round(x*.72)},${Math.round(z*.72)},${Math.round(y*.42)}`;
+for(const [x,z,xx,zz,width,y,yy,rank,oneway] of roads){
+  if(rank<1||width<4||Math.hypot(x-xx,z-zz)<1.6)continue;
+  const a=key(x,z,y),b=key(xx,zz,yy);
+  if(a===b)continue;
+  if(!nodes.has(a))nodes.set(a,{x,z,lanes:[]});
+  if(!nodes.has(b))nodes.set(b,{x:xx,z:zz,lanes:[]});
+  nodes.get(a).lanes.push({a,b,width,rank,yaw:Math.atan2(xx-x,zz-z)});
+  if(!oneway)nodes.get(b).lanes.push({a:b,b:a,width,rank,yaw:Math.atan2(x-xx,z-zz)});
+}
+const shortestAngle=a=>Math.atan2(Math.sin(a),Math.cos(a));
+const dist=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z);
+const closest=(p,past)=>{
+  let lane=null,score=Infinity;
+  for(const [id,node] of nodes){
+    if(Math.abs(node.x-p.x)>42||Math.abs(node.z-p.z)>42)continue;
+    for(const item of node.lanes){
+      const end=nodes.get(item.b),dx=end.x-node.x,dz=end.z-node.z;
+      const t=Math.min(1,Math.max(0,((p.x-node.x)*dx+(p.z-node.z)*dz)/(dx*dx+dz*dz)));
+      const d=Math.hypot(p.x-node.x-dx*t,p.z-node.z-dz*t)+Math.abs(shortestAngle(item.yaw-p.yaw))*8-item.rank*2+(past?.a===id&&past.b===item.b?12:0);
+      if(d<score){score=d;lane=item;}
+    }
+  }
+  return lane;
+};
+const visits=new Map();
+function nextLane(edge){
+  const next=nodes.get(edge.b);
+  const candidates=next.lanes.filter(l=>l.b!==edge.a);
+  if(!candidates.length)return next.lanes[0];
+  return candidates.reduce((best,curr)=>{
+    const evalLane=l=>Math.abs(shortestAngle(l.yaw-edge.yaw))*2.0-l.rank*.74+(visits.get(l.b)??0)*2.1+(nodes.get(l.b).lanes.length?0:5);
+    return evalLane(curr)<evalLane(best)?curr:best;
+  });
+}
+const browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL||"chrome",args:[
+  "--enable-webgl","--ignore-gpu-blocklist","--enable-precise-memory-info","--js-flags=--expose-gc",
+]});
+const report={targetSeconds:seconds,samples:[],sectors:[],meters:0,movingSeconds:0,resets:0,errors:[]};
+await mkdir(dirname(out),{recursive:true});
+try{
+  const page=await browser.newPage({viewport:{width:1440,height:900}});
+  page.on("pageerror",error=>report.errors.push(error.message));
+  const chunkTimes=[];
+  page.on("response",response=>{
+    if(response.ok()&&response.url().includes("/data/chunks/")){
+      const timing=response.request().timing();
+      if(timing.responseEnd>0)chunkTimes.push(timing.responseEnd);
+    }
+  });
+  await page.addInitScript(()=>{
+    const gamepad={id:"Browser telemetry driver",index:0,connected:true,mapping:"standard",axes:[0,0,0,0],
+      buttons:Array.from({length:17},()=>({pressed:false,value:0,touched:false})),timestamp:0};
+    Object.defineProperty(navigator,"getGamepads",{value:()=>[gamepad]});
+    const profile={frames:[],draws:[],calls:0,renderer:"",resources:{}};
+    const proto=WebGL2RenderingContext.prototype;
+    for(const name of ["drawArrays","drawElements","drawArraysInstanced","drawElementsInstanced","drawRangeElements"]){
+      const method=proto[name];if(!method)continue;
+      proto[name]=function(...args){
+        if(this.canvas.closest(".scene")){
+          profile.calls++;
+          if(!profile.renderer){
+            const debug=this.getExtension("WEBGL_debug_renderer_info");
+            profile.renderer=debug?this.getParameter(debug.UNMASKED_RENDERER_WEBGL):this.getParameter(this.RENDERER);
+          }
+        }
+        return method.apply(this,args);
+      };
+    }
+    for(const label of ["Texture","Buffer","Framebuffer","Renderbuffer","Program","VertexArray"]){
+      const create=proto["create"+label],remove=proto["delete"+label],tracked=new WeakSet();
+      if(!create||!remove)continue;
+      proto["create"+label]=function(...args){
+        const value=create.apply(this,args);
+        if(value&&this.canvas.closest(".scene")){tracked.add(value);profile.resources[label]=(profile.resources[label]||0)+1;}
+        return value;
+      };
+      proto["delete"+label]=function(value,...args){
+        if(value&&tracked.delete(value))profile.resources[label]--;
+        return remove.apply(this,[value,...args]);
+      };
+    }
+    let prior=0;
+    const frame=now=>{
+      if(prior&&profile.frames.length<4500){profile.frames.push(now-prior);profile.draws.push(profile.calls);}
+      prior=now;profile.calls=0;requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    window.suratSoak=profile;
+  });
+  await page.goto(url,{waitUntil:"domcontentloaded"});
+  await page.locator(".mode-tag .online").waitFor({timeout:30_000});
+  await page.mouse.click(200,165);
+  async function readState(control=[0,0,0]){
+    return page.evaluate(([steer,throttle,brake])=>{
+      const pad=navigator.getGamepads()[0];pad.axes[0]=-steer;
+      Object.assign(pad.buttons[7],{value:throttle,pressed:throttle>.01});
+      Object.assign(pad.buttons[6],{value:brake,pressed:brake>.01});
+      const node=document.querySelector(".place-hud");
+      return {x:Number(node.dataset.worldX),z:Number(node.dataset.worldZ),yaw:Number(node.dataset.worldYaw),speed:Number(node.dataset.speed)};
+    },control);
+  }
+  if(process.env.SOAK_BRIDGE==="1"){
+    const anchor={x:-1431.2,z:-397.2};
+    await page.keyboard.press("f");
+    const height=page.getByLabel("Drone altitude",{exact:true});
+    await height.waitFor();
+    await page.keyboard.down("Shift");await page.keyboard.down("Space");
+    const climbBy=performance.now()+10_000;
+    while(Number(await height.textContent())<90&&performance.now()<climbBy)await page.waitForTimeout(125);
+    await page.keyboard.up("Space");
+    if(Number(await height.textContent())<85)throw new Error("The drone could not reach course setup altitude");
+    let reached=false;
+    const until=performance.now()+60_000;
+    while(performance.now()<until){
+      const position=await page.evaluate(()=>{
+        const {worldX,worldZ,worldYaw}=document.querySelector(".place-hud").dataset;
+        return {x:Number(worldX),z:Number(worldZ),yaw:Number(worldYaw)};
+      });
+      const dx=anchor.x-position.x,dz=anchor.z-position.z;
+      const range=Math.hypot(dx,dz);
+      if(range<12){reached=true;break;}
+      await page.evaluate(([forward,side])=>{
+        const pad=navigator.getGamepads()[0];
+        const axis=v=>Math.abs(v)<.01?0:-Math.sign(v)*(.19+.81*Math.abs(v));
+        pad.axes[0]=axis(side);pad.axes[1]=axis(forward);
+      },[(dx*Math.sin(position.yaw)+dz*Math.cos(position.yaw))/range,(dx*Math.cos(position.yaw)-dz*Math.sin(position.yaw))/range]);
+      await page.waitForTimeout(125);
+    }
+    await page.evaluate(()=>{const pad=navigator.getGamepads()[0];pad.axes[0]=0;pad.axes[1]=0;});
+    await page.keyboard.up("Shift");
+    if(!reached)throw new Error("Could not reach the mapped bridge starting point by drone");
+    await page.getByRole("button",{name:/Select Pulse GT/}).click();
+    await page.getByLabel("Speed in kilometres per hour",{exact:true}).waitFor();
+    await page.waitForTimeout(550);
+    const position=await readState();
+    if(dist(position,anchor)>75)throw new Error("The game could not place the car safely on the bridge");
+    report.bridgeStart=[position.x,position.z];
+  }
+  let p=await readState(),edge=closest(p);
+  let recovery=0, stalled=0, move=0, resetCooldown=0;
+  let lastProgress={...p}, progressAt=performance.now();
+  const origin={...p};
+  let lastSector="";
+  const detours=new Set();
+  const cells=new Set();
+  let control=[0,.46,0],stateAt=performance.now(),profileAt=0;
+  const start=stateAt;
+  while(performance.now()-start<seconds*1000){
+    const previous=p;
+    p=await readState(control);
+    const now=performance.now(),elapsed=Math.min(.4,(now-stateAt)/1000);
+    stateAt=now;
+    const movement=dist(p,previous);
+    if(movement<25)report.meters+=movement;
+    if(p.speed>5){report.movingSeconds+=elapsed;stalled=0;}else stalled+=elapsed;
+    const cell=`${Math.floor(p.x/256)}_${Math.floor(p.z/256)}`;
+    if(dist(p,lastProgress)>7){lastProgress={...p};progressAt=now;}
+    cells.add(cell);
+    if(cell!==lastSector){console.log(JSON.stringify({entered:cell,at:[Math.round(p.x),Math.round(p.z)]}));lastSector=cell;}
+    if(now-progressAt>17_000&&now>=resetCooldown){
+      if(edge)detours.add(edge.b);
+      for(const node of detours)visits.set(node,Math.max(12,visits.get(node)??0));
+      console.log(JSON.stringify({recovery:[Math.round(p.x),Math.round(p.z)],yaw:p.yaw,edge}));
+      if(!process.env.SOAK_BRIDGE)await page.keyboard.press("r");
+      else{
+        await page.keyboard.down("Space");await page.waitForTimeout(190);await page.keyboard.up("Space");
+        const side=report.resets%2===0?-.92:.92;
+        await readState([side,0,.9]);await page.waitForTimeout(1800);
+        await readState([-side,.55,0]);await page.waitForTimeout(700);
+      }
+      report.resets++;stalled=0;progressAt=now;resetCooldown=now+12_000;
+      edge=null;control=[0,0,0];
+      await page.waitForTimeout(400);
+      continue;
+    }
+    if(!edge)edge=closest(p);
+    if(edge){
+      const a=nodes.get(edge.a),b=nodes.get(edge.b);
+      const next=nextLane(edge);
+      const length=dist(a,b);
+      const forwardX=(b.x-a.x)/length,forwardZ=(b.z-a.z)/length;
+      const t=((p.x-a.x)*forwardX+(p.z-a.z)*forwardZ)/length;
+      const turn=next?Math.abs(shortestAngle(next.yaw-edge.yaw)):0;
+      if(t>=1||dist(p,b)<(turn>.3?7:5)){
+        visits.set(edge.b,(visits.get(edge.b)??0)+1);
+        edge=next??closest(p,edge);
+      }else if((t>1.7||t<-.8||dist(p,b)>length+24)&&recovery<=0)edge=closest(p,edge);
+    }
+    if(edge){
+      const a=nodes.get(edge.a),b=nodes.get(edge.b),len=dist(a,b);
+      const dx=(b.x-a.x)/len,dz=(b.z-a.z)/len;
+      const base=((p.x-a.x)*dx+(p.z-a.z)*dz);
+      const at=Math.min(len,Math.max(2,base+4+p.speed*.16));
+      const offset=Math.min(3.5,edge.width*.22)*Math.min(1,Math.max(.25,(len-at)/10));
+      const target={x:a.x+dx*at+dz*offset,z:a.z+dz*at-dx*offset};
+      const difference=shortestAngle(Math.atan2(target.x-p.x,target.z-p.z)-p.yaw);
+      move=Math.abs(difference);
+      const steer=Math.max(-1,Math.min(1,difference*1.8));
+      const targetSpeed=move>.7?12:move>.32?21:34;
+      control=[steer,p.speed<targetSpeed?Math.max(.28,Math.min(.75,(targetSpeed-p.speed)*.10)):0,p.speed>targetSpeed+3?.44:0];
+      if(stalled>2.1&&recovery<=0)recovery=now+1450;
+      if(recovery>0&&now<recovery)control=[steer>=0?-.92:.92,0,.76];
+      else if(recovery>0){recovery=0;stalled=0;edge=closest(p,edge);}
+    }
+    if(now-start>=profileAt*1000){
+      profileAt+=30;
+      const sample=await page.evaluate(()=>{
+        const profile=window.suratSoak;
+        const n=profile.frames.length;
+        const ordered=profile.frames.splice(0,n).slice(2).sort((a,b)=>a-b);
+        const draws=profile.draws.splice(0,n).slice(2).sort((a,b)=>a-b);
+        const heap=performance.memory?.usedJSHeapSize/1048576;
+        window.gc?.();
+        const afterGc=performance.memory?.usedJSHeapSize/1048576;
+        return {heapMiB:heap,afterGcMiB:afterGc,renderer:profile.renderer,resources:{...profile.resources},
+          fps:ordered.length?1000*ordered.length/ordered.reduce((a,b)=>a+b,0):null,
+          medianMs:ordered[Math.floor(ordered.length*.5)],p95Ms:ordered[Math.floor(ordered.length*.95)],draws:draws[Math.floor(draws.length*.5)]};
+      });
+      report.samples.push({seconds:Math.round((now-start)/1000),position:[p.x,p.z],speed:p.speed,...sample});
+      report.sectors=[...cells];report.actualSeconds=(now-start)/1000;
+      report.distanceFromStart=dist(p,origin);
+      report.chunkRequests=chunkTimes.length;
+      const times=[...chunkTimes].sort((a,b)=>a-b);
+      report.sectorMedianMs=times[Math.floor(times.length*.5)];report.sectorP95Ms=times[Math.floor(times.length*.95)];
+      await writeFile(out,JSON.stringify(report,null,2)+"\n");
+      console.log(JSON.stringify({seconds:Math.round(report.actualSeconds),sectors:cells.size,meters:Math.round(report.meters),speed:p.speed,resets:report.resets,afterGc:sample.afterGcMiB}));
+    }
+    await page.waitForTimeout(115);
+  }
+  await readState();
+  report.actualSeconds=(performance.now()-start)/1000;
+  report.sectors=[...cells];
+  await writeFile(out,JSON.stringify(report,null,2)+"\n");
+  if(report.actualSeconds<seconds||report.meters<seconds*.8||report.sectors.length<3||report.errors.length)
+    throw new Error("The lap did not meet the driving, streaming or correctness thresholds. See the report.");
+} finally{await browser.close();}
