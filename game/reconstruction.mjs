@@ -52,3 +52,61 @@ export function validAssetPath(path){
   return typeof path==="string"&&path.length>0&&path.length<200&&path.split("/").every(segment=>
     segment!=="."&&segment!==".."&&/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(segment));
 }
+
+export function verifyCheckpoints(checkpoints, controls, transform, city) {
+  if (!Array.isArray(checkpoints) || checkpoints.length < 2 || checkpoints.length > 120) {
+    throw new Error("Use at least two independent surveyed checkpoints");
+  }
+  const localDistance = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])*transform.scale;
+  const checked = [];
+  let horizontal = 0, vertical = 0, maximum = 0;
+  for (const point of checkpoints) {
+    const {local,geo,evidence} = point;
+    if (!Array.isArray(local) || local.length!==3 || !Array.isArray(geo) || geo.length!==3 || ![...local,...geo].every(Number.isFinite) ||
+      geo[0]<city.bbox[0] || geo[0]>city.bbox[2] || geo[1]<city.bbox[1] || geo[1]>city.bbox[3] || typeof evidence!=="string" || !evidence.trim()) {
+      throw new Error("Checkpoint needs model coordinates, a Surat location and measurement evidence");
+    }
+    if ([...controls,...checked].some(other => localDistance(other.local,local)<.5 ||
+      Math.hypot((other.geo[0]-geo[0])*city.scale[0],other.geo[2]-geo[2],(other.geo[1]-geo[1])*city.scale[1])<.5)) {
+      throw new Error("Checkpoints must be independent of the fit and each other");
+    }
+    const measured = [(geo[0]-city.origin[0])*city.scale[0],geo[2],(city.origin[1]-geo[1])*city.scale[1]];
+    const [dx,dy,dz] = transformVertex(local,transform).map((value,i)=>value-measured[i]);
+    horizontal += dx**2 + dz**2;
+    vertical += dy**2;
+    maximum = Math.max(maximum,Math.hypot(dx,dy,dz));
+    checked.push(point);
+  }
+  const horizontalRms = Math.sqrt(horizontal/checked.length), verticalRms = Math.sqrt(vertical/checked.length);
+  if (horizontalRms>.85 || verticalRms>.65 || maximum>1.45) throw new Error("Independent checkpoints exceed the survey tolerance");
+  return {count:checked.length,horizontalRms,verticalRms,maximum};
+}
+
+export function bounds3(vertices) {
+  const low = [Infinity,Infinity,Infinity], high = [-Infinity,-Infinity,-Infinity];
+  for (let i=0;i<vertices.length;i++) {
+    const axis=i%3;
+    low[axis]=Math.min(low[axis],vertices[i]); high[axis]=Math.max(high[axis],vertices[i]);
+  }
+  return [...low,...high];
+}
+
+export function collidersAligned(visual,collision) {
+  if (![...visual,...collision].every(Number.isFinite)) return false;
+  return [0,1,2].every(axis => {
+    const tolerance = Math.max(.65,Math.min(2.5,(visual[axis+3]-visual[axis])*.09));
+    return Math.abs(visual[axis]-collision[axis])<=tolerance && Math.abs(visual[axis+3]-collision[axis+3])<=tolerance;
+  });
+}
+
+export function opticalOverlap(a,b) {
+  return [0,1,2].every(axis => Math.min(a[axis+3],b[axis+3])-Math.max(a[axis],b[axis])>.3);
+}
+
+export function validCollider(mesh) {
+  if (!mesh || !Array.isArray(mesh.vertices) || !Array.isArray(mesh.indices) || mesh.vertices.length<9 || mesh.vertices.length%3 ||
+    mesh.vertices.length>72_000 || !mesh.vertices.every(Number.isFinite) || mesh.indices.length<3 || mesh.indices.length>36_000 || mesh.indices.length%3) return false;
+  const size=mesh.vertices.length/3;
+  return mesh.indices.every((index,i)=>Number.isInteger(index)&&index>=0&&index<size&&
+    (i%3===0||index!==mesh.indices[i-1])&&(i%3!==2||index!==mesh.indices[i-2]));
+}

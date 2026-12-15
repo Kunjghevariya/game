@@ -12,9 +12,11 @@ import type {ChunkLoader} from "@/game/chunks";
 import {useGame} from "@/game/store";
 import type {DataSource} from "@/game/pilot";
 import type {Point} from "@/game/geo";
+import {opticalOverlap,validAssetPath,validCollider} from "@/game/reconstruction.mjs";
 
 type Model={
   id:string;type:"glb"|"points"|"tiles"|"splat";url:string;collision:string|null;footprints:string[];
+  bytes?:number; opticalBounds?:number[]; evidence?:{class:string;scope?:string};
   center:Point;source:DataSource;transform:{translation:[number,number,number];scale:number;yaw:number};
 };
 type Catalogue={schema:1;assets:Model[]};
@@ -53,8 +55,20 @@ function MountedCapture({model,loader}:{model:Model;loader:ChunkLoader}){
     let cleanupOptics:(()=>void)|undefined;
     let cleanupCollider:(()=>void)|undefined;
     let cancelled=false, published=false;
+    let mountedTiles=0;
     let collisionMesh:{vertices:number[];indices:number[]}|undefined;
     optical.current=false;container.visible=false;
+    function unpublish(){
+      if(!published)return;
+      published=false;
+      useGame.setState(state=>{
+        const next={...state.captureFootprints};
+        delete next[model.id];
+        return {captureFootprints:next};
+      });
+      cleanupCollider?.();
+      cleanupCollider=undefined;
+    }
     function update(){
       if(cancelled||published||!optical.current||(model.collision&&!collisionMesh))return;
       if(collisionMesh){
@@ -67,11 +81,16 @@ function MountedCapture({model,loader}:{model:Model;loader:ChunkLoader}){
       useGame.setState(s=>({captureFootprints:{...s.captureFootprints,[model.id]:model.footprints}}));
     }
     const loaded=()=>{if(!cancelled){optical.current=true;update();}};
+    const tileLoaded=()=>{mountedTiles++;loaded();};
+    const tileDisposed=()=>{
+      mountedTiles=Math.max(0,mountedTiles-1);
+      if(mountedTiles===0){optical.current=false;unpublish();}
+    };
     if(model.collision)void fetch(`${root}/${model.collision}`,{signal:request.signal}).then(async response=>{
       if(!response.ok)throw Error("Capture collider unavailable");
       const mesh=await response.json() as {vertices:number[];indices:number[]};
       if(cancelled)return;
-      if(!Array.isArray(mesh.vertices)||!Array.isArray(mesh.indices)||mesh.indices.length>36_000)throw Error("Invalid capture collider");
+      if(!validCollider(mesh))throw Error("Invalid capture collider");
       collisionMesh=mesh;update();
     }).catch(()=>{});
     const url=`${root}/${model.url}`;
@@ -83,10 +102,18 @@ function MountedCapture({model,loader}:{model:Model;loader:ChunkLoader}){
     };
     async function open(){
       if(model.type==="glb"){
-        const gltf=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);
+        const file=await fetch(url,{signal:request.signal});
+        if(!file.ok)throw Error("Capture mesh unavailable");
+        const bytes=await file.arrayBuffer();
+        if(bytes.byteLength>34_000_000||cancelled)return;
+        const gltf=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes,`${root}/`);
         mount(gltf.scene);
       }else if(model.type==="points"){
-        const geometry=await new PLYLoader().loadAsync(url);
+        const file=await fetch(url,{signal:request.signal});
+        if(!file.ok)throw Error("Point cloud unavailable");
+        const bytes=await file.arrayBuffer();
+        if(bytes.byteLength>24_000_000||cancelled)return;
+        const geometry=new PLYLoader().parse(bytes);
         if(geometry.getAttribute("position").count>2_000_000){geometry.dispose();return;}
         mount(new T.Points(geometry,new T.PointsMaterial({size:.07,vertexColors:geometry.hasAttribute("color"),color:"#b8c6bf"})));
       }else if(model.type==="tiles"){
@@ -95,17 +122,23 @@ function MountedCapture({model,loader}:{model:Model;loader:ChunkLoader}){
         const renderer=new TilesRenderer(url);
         renderer.manager.addHandler(/\.gl(?:b|tf)$/i,new GLTFLoader(renderer.manager).setMeshoptDecoder(MeshoptDecoder));
         renderer.setCamera(camera);renderer.errorTarget=12;
+        renderer.fetchOptions={signal:request.signal};
         renderer.lruCache.maxSize=52;renderer.lruCache.maxBytesSize=85*1024*1024;
-        renderer.addEventListener("load-model",loaded);
+        renderer.addEventListener("load-model",tileLoaded);
+        renderer.addEventListener("dispose-model",tileDisposed);
         container.visible=true;container.add(renderer.group);tiles.current=renderer;
         cleanupOptics=()=>{
-          tiles.current=null;renderer.removeEventListener("load-model",loaded);
+          tiles.current=null;
+          renderer.removeEventListener("load-model",tileLoaded);
+          renderer.removeEventListener("dispose-model",tileDisposed);
           container.remove(renderer.group);renderer.dispose();
         };
       }else{
         const {SparkRenderer,SplatMesh}=await import("@sparkjsdev/spark");
         if(cancelled)return;
-        const spark=new SparkRenderer({renderer:gl,maxStdDev:Math.sqrt(5)});
+        if(model.evidence&&model.evidence.class!=="synthetic"&&model.evidence.scope!=="facade-only")return;
+        const spark=new SparkRenderer({renderer:gl,maxStdDev:2,depthTest:true,depthWrite:false});
+        spark.renderOrder=10;
         const splat=new SplatMesh({url,raycastable:false});
         container.visible=true;scene.add(spark);container.add(splat);
         cleanupOptics=()=>{container.remove(splat);scene.remove(spark);splat.dispose();spark.dispose();};
@@ -113,12 +146,13 @@ function MountedCapture({model,loader}:{model:Model;loader:ChunkLoader}){
         loaded();
       }
     }
-    void open().catch(()=>{});
+    void open().catch(()=>{
+      if(cancelled)return;
+      cleanupOptics?.();cleanupOptics=undefined;
+      unpublish();
+    });
     return ()=>{
-      cancelled=true;request.abort();cleanupOptics?.();cleanupCollider?.();
-      if(published){
-        useGame.setState(s=>{const next={...s.captureFootprints};delete next[model.id];return {captureFootprints:next};});
-      }
+      cancelled=true;request.abort();cleanupOptics?.();unpublish();
     };
   },[camera,gl,loader,model,rapier,scene,world]);
   return <group ref={parent} position={model.transform.translation} rotation-y={model.transform.yaw} scale={model.transform.scale}/>;
@@ -128,6 +162,7 @@ export function ReconstructedStreets({loader}:{loader:ChunkLoader}){
   const mode=useGame(s=>s.realLife),quality=useGame(s=>s.quality);
   const cell=useGame(s=>`${Math.floor(s.point[0]/48)}_${Math.floor(s.point[1]/48)}`);
   const [data,setData]=useState<Catalogue>();
+  const selected=useRef(new Set<string>());
   useEffect(()=>{
     if(!mode)return;
     let active=true;
@@ -144,8 +179,26 @@ export function ReconstructedStreets({loader}:{loader:ChunkLoader}){
   const [x,z]=cell.split("_").map(v=>(Number(v)+.5)*48);
   const max=quality==="Low"?0:quality==="Ultra"?3:quality==="High"?2:1;
   if(!max)return null;
-  return <>{data.assets.filter(item=>Math.hypot(item.center[0]-x,item.center[1]-z)<155&&
-    (item.type!=="splat"||quality==="High"||quality==="Ultra")).sort((a,b)=>
-    Math.hypot(a.center[0]-x,a.center[1]-z)-Math.hypot(b.center[0]-x,b.center[1]-z)).slice(0,max)
-    .map(model=><MountedCapture key={model.id} model={model} loader={loader}/>)}</>;
+  const within=(model:Model)=>Math.hypot(model.center[0]-x,model.center[1]-z);
+  const candidates=data.assets.filter(item=>item&&/^[a-z0-9-]{2,50}$/.test(item.id)&&["glb","points","tiles","splat"].includes(item.type)&&
+    validAssetPath(item.url)&&(!item.collision||validAssetPath(item.collision))&&Array.isArray(item.footprints)&&
+    item.footprints.every(id=>typeof id==="string")&&(!item.footprints.length||item.collision)&&
+    Array.isArray(item.center)&&item.center.length===2&&item.center.every(Number.isFinite)&&
+    Array.isArray(item.transform?.translation)&&item.transform.translation.length===3&&item.transform.translation.every(Number.isFinite)&&
+    Number.isFinite(item.transform.yaw)&&item.transform.scale>0&&item.transform.scale<=100&&
+    within(item)<(selected.current.has(item.id)?180:142)&&(item.type!=="splat"||quality==="High"||quality==="Ultra"))
+    .sort((a,b)=>(within(a)-(selected.current.has(a.id)?20:0))-(within(b)-(selected.current.has(b.id)?20:0)));
+  const visible:Model[]=[], claimed=new Set<string>();
+  let bytes=0;
+  for(const item of candidates){
+    if(visible.length>=max)break;
+    const size=item.bytes??0;
+    if(!Number.isFinite(size)||size<0||bytes+size>142_000_000||visible.some(model=>model.id===item.id)||item.footprints.some(id=>claimed.has(id))||
+      (item.opticalBounds&&visible.some(model=>model.opticalBounds&&opticalOverlap(item.opticalBounds,model.opticalBounds))))continue;
+    bytes+=size;
+    visible.push(item);
+    for(const id of item.footprints)claimed.add(id);
+  }
+  selected.current=new Set(visible.map(item=>item.id));
+  return <>{visible.map(model=><MountedCapture key={model.id} model={model} loader={loader}/>)}</>;
 }
