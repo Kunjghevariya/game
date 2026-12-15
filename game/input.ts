@@ -1,7 +1,7 @@
 import { announce, cycleCamera, toggleOverlay, useGame } from "./store";
 
 export const keys = new Set<string>();
-export const look = { x:0, y:0, interact:false, horn:0 };
+export const look = { x:0, y:0, interact:false, horn:0, shift:0 };
 export const pressed = (...codes: string[]) => codes.some(code=>keys.has(code));
 
 const movement = new Set(["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space","ShiftLeft","ShiftRight","KeyQ"]);
@@ -13,6 +13,8 @@ export function act(code: string) {
   if (code==="KeyE") look.interact=true;
   if (code==="KeyC") cycleCamera();
   if (code==="KeyH" && state.mode==="drive") look.horn++;
+  if (code==="Period")look.shift+=1;
+  if (code==="Comma")look.shift-=1;
   if (code==="KeyL") useGame.setState({headlights:!state.headlights});
   if (code==="KeyZ") useGame.setState({indicator:state.indicator===-1?0:-1});
   if (code==="KeyX") useGame.setState({indicator:state.indicator===1?0:1});

@@ -124,37 +124,51 @@ export function useSession(places:Landmark[]){
 const assetRoot=(process.env.NEXT_PUBLIC_ASSET_URL||"").replace(/\/$/,"");
 export function useGameAudio(){
   useEffect(()=>{
-    let sounds: Record<"engine"|"ambience"|"rain"|"horn", Howl>|undefined, previousHorn=look.horn;
-    const unlock=()=>{
-      if(sounds)return;
-      const create=(id:string,loop:boolean)=>new Howl({src:[`${assetRoot}/audio/${id}.wav`],loop,volume:0});
-      sounds={engine:create("engine",true),ambience:create("ambience",true),rain:create("rain",true),horn:create("horn",false)};
+    const sounds=new Map<string,Howl>();
+    const create=(name:string,loop:boolean)=>{
+      const existing=sounds.get(name);
+      if(existing)return existing;
+      const sound=new Howl({src:[`${assetRoot}/audio/${name}.wav`],loop,volume:0});
+      sounds.set(name,sound);
+      return sound;
     };
+    let unlocked=false, previousHorn=look.horn, previousShift=useGame.getState().shiftEvent;
+    let engineName="";
+    const unlock=()=>{unlocked=true;};
     window.addEventListener("pointerdown",unlock);
     window.addEventListener("keydown",unlock);
     const tick=setInterval(()=>{
-      if(!sounds)return;
+      if(!unlocked)return;
       const game=useGame.getState();
-      const active=game.audio&&game.ready&&!game.paused;
+      const active=game.audio&&game.ready&&!game.paused,driving=active&&game.mode==="drive";
       Howler.volume(game.volume);
-      for(const [name,level] of [
-        ["engine",active&&game.mode==="drive"?.20+game.rpm*.30:0],
-        ["ambience",active?.36:0],
-        ["rain",active&&game.weather==="Rain"?.38:0],
-      ] as const){
-        const s=sounds[name];
-        s.volume(level);
-        if(level>0&&!s.playing())s.play();
-        if(level===0&&s.playing())s.pause();
+      const nextEngine=`engine-${game.vehicle}`;
+      if(nextEngine!==engineName){
+        sounds.get(engineName)?.unload();sounds.delete(engineName);
+        engineName=nextEngine;
       }
-      sounds.engine.rate(.70+game.rpm*1.22);
-      if(previousHorn!==look.horn&&active){sounds.horn.volume(.44);sounds.horn.play();}
-      previousHorn=look.horn;
-    },140);
+      const mix=(name:string,target:number,rate=1)=>{
+        const loop=target>.008?create(name,true):sounds.get(name);
+        if(!loop)return;
+        loop.rate(rate);
+        if(target>.008&&!loop.playing())loop.play();
+        const level=active?loop.volume()+(target-loop.volume())*.48:0;
+        loop.volume(level);
+        if(target<=.008&&level<=.012&&loop.playing())loop.pause();
+      };
+      mix(engineName,driving&&game.fuel>0?.10+game.rpm*.21+game.driveLoad*.32:0,.61+game.rpm*1.72);
+      mix("ambience",active?.32:0);
+      mix("rain",active&&game.weather==="Rain"?.39:0);
+      mix("monsoon",active&&game.weather==="Monsoon"?.62:0);
+      mix("tyre",driving?.48*game.slip:0,.87+game.speed*.003);
+      if(previousHorn!==look.horn&&driving){const horn=create("horn",false);horn.volume(.44);horn.play();}
+      if(previousShift!==game.shiftEvent&&driving&&game.speed>9){const shift=create("shift",false);shift.volume(.23);shift.play();}
+      previousHorn=look.horn;previousShift=game.shiftEvent;
+    },52);
     return()=>{
       clearInterval(tick);
       window.removeEventListener("pointerdown",unlock);window.removeEventListener("keydown",unlock);
-      if(sounds)for(const sound of Object.values(sounds))sound.unload();
+      for(const sound of sounds.values())sound.unload();
     };
   },[]);
 }

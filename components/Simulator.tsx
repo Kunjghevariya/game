@@ -109,7 +109,7 @@ function PlaceHUD({city,places}:{city?:City;places:Landmark[]}) {
   const nearby=places.find(p=>distance(p.point,point)<145);
   const startDistance=city?distance(point,[city.spawn[0],city.spawn[1]]):0;
   const area=nearby?.name||(startDistance<450?"Nanpura":sub&&distance(sub.point,point)<950?sub.name:"Surat");
-  const WeatherIcon=weather==="Clear"?Sun:weather==="Rain"?CloudRain:CloudFog;
+  const WeatherIcon=weather==="Clear"?Sun:weather==="Rain"||weather==="Monsoon"?CloudRain:CloudFog;
   const meters=destination?Math.round(distance(point,destination.point)):0;
   return <div className="place-hud">
     <div className="mode-tag"><span className={activeCity?"dot online":"dot"} /> {mission?missionName[mission.kind]:"Free roam"}</div>
@@ -221,16 +221,19 @@ function MissionCards({places}: {places:Landmark[]}) {
 function SettingsPanel(){
   const quality=useGame(s=>s.quality), hour=useGame(s=>s.hour),timeRunning=useGame(s=>s.timeRunning),weather=useGame(s=>s.weather);
   const audio=useGame(s=>s.audio), volume=useGame(s=>s.volume);
+  const transmission=useGame(s=>s.transmission),cinematicFx=useGame(s=>s.cinematicFx);
   return <div className="settings-content">
     <div className="setting"><div><strong>Graphics quality</strong><small>Controls render distance, shadows and traffic density.</small></div>
       <div className="segmented">{(Object.keys(presets) as Quality[]).map(option=><button key={option} type="button" aria-pressed={quality===option} onClick={()=>useGame.setState({quality:option})}>{option}</button>)}</div>
     </div>
     <div className="setting"><div><strong>Weather</strong><small>Change the conditions over Surat.</small></div><div className="segmented">
-      {(["Clear","Rain","Fog"] as const).map(option=><button key={option} type="button" aria-pressed={weather===option} onClick={()=>useGame.setState({weather:option})}>{option}</button>)}
+      {(["Clear","Rain","Fog","Monsoon"] as const).map(option=><button key={option} type="button" aria-pressed={weather===option} onClick={()=>useGame.setState({weather:option})}>{option}</button>)}
     </div></div>
     <div className="setting"><label htmlFor="hour"><strong>Time of day</strong><small>Local simulation time · {clockLabel(hour)}</small></label><input id="hour" type="range" min={0} max={23.99} step={.05} value={hour} onChange={e=>useGame.setState({hour:Number(e.target.value)})}/></div>
     <div className="setting"><div><strong>Day and night cycle</strong><small>Let time advance during play.</small></div><button type="button" role="switch" aria-label="Day and night cycle" aria-checked={timeRunning} className="switch" onClick={()=>useGame.setState({timeRunning:!timeRunning})}/></div>
     <div className="setting"><label htmlFor="vol"><strong>Audio</strong><small>Engine, horn and city ambience.</small></label><div className="volume"><button className="quiet-icon" type="button" aria-label={audio?"Mute audio":"Unmute audio"} onClick={()=>useGame.setState({audio:!audio})}>{audio?<Volume2 size={18}/>:<VolumeX size={18}/>}</button><input id="vol" type="range" min={0} max={1} step={.02} value={volume} onChange={e=>useGame.setState({volume:Number(e.target.value),audio:true})}/></div></div>
+    <div className="setting"><div><strong>Cinematic effects</strong><small>Bloom and contact shading on High and Ultra.</small></div><button type="button" role="switch" aria-label="Cinematic effects" aria-checked={cinematicFx} className="switch" onClick={()=>useGame.setState({cinematicFx:!cinematicFx})}/></div>
+    <div className="setting"><div><strong>Transmission</strong><small>Shift with comma and period in Manual.</small></div><div className="segmented">{(["Automatic","Manual"] as const).map(option=><button type="button" key={option} aria-pressed={transmission===option} onClick={()=>useGame.setState({transmission:option})}>{option}</button>)}</div></div>
     <CloudSave/>
   </div>;
 }

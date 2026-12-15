@@ -9,19 +9,21 @@ import * as T from "three";
 import type { ChunkLoader } from "@/game/chunks";
 import { projectOnRoad, type City } from "@/game/geo";
 import { look, pressed } from "@/game/input";
+import { advanceDrive, drivetrain, impactDamage, rideHeight, suspensionVelocity } from "@/game/drive";
+import { Rider } from "./Rider";
 import { announce, useGame, vehicles, type Vehicle } from "@/game/store";
 
 const assetRoot=(process.env.NEXT_PUBLIC_ASSET_URL||"").replace(/\/$/,"");
 export const modelPath=(id:string)=>`${assetRoot}/models/${id}.glb`;
 
-export function CarModel({spec,modelRef}: {spec:Vehicle; modelRef:React.RefObject<T.Group|null>}) {
+export function CarModel({spec,modelRef,children}: {spec:Vehicle; modelRef:React.RefObject<T.Group|null>;children?:React.ReactNode}) {
   const gltf=useLoader(GLTFLoader,modelPath(spec.id),loader=>loader.setMeshoptDecoder(MeshoptDecoder));
   const clone=useMemo(()=>{
     const group=gltf.scene.clone(true);
     group.traverse(node=>{if(node instanceof T.Mesh){node.castShadow=true;node.receiveShadow=true;}});
     return group;
   },[gltf]);
-  return <group ref={modelRef}><primitive object={clone}/></group>;
+  return <group ref={modelRef}><primitive object={clone}/>{children}</group>;
 }
 
 function Driver({model}: {model:React.RefObject<T.Group|null>}) {
@@ -53,7 +55,11 @@ function wrap(a:number) {return Math.atan2(Math.sin(a),Math.cos(a));}
 
 export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
   const car=useRef<RapierRigidBody>(null), body=useRef<RapierRigidBody>(null), capsule=useRef<RapierCollider>(null);
-  const carArt=useRef<T.Group>(null), walker=useRef<T.Group>(null);
+  const carArt=useRef<T.Group>(null), walker=useRef<T.Group>(null), rider=useRef<T.Group>(null), underbody=useRef<T.Group>(null);
+  const contact=useRef<T.Mesh<T.PlaneGeometry,T.ShaderMaterial>>(null);
+  const contactUniforms=useMemo(()=>({opacity:{value:.56}}),[]);
+  const liftAxis=useMemo(()=>new T.Vector3(0,1,0),[]);
+  const quat=useMemo(()=>new T.Quaternion(),[]);
   const beam=useRef<T.SpotLight>(null), lightTarget=useRef<T.Object3D>(null);
   const turnLeft=useRef<T.Mesh>(null),turnRight=useRef<T.Mesh>(null),brakeLights=useRef<T.Group>(null);
   const {camera,gl}=useThree();
@@ -61,18 +67,26 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
   const [x,z,heading]=city.spawn;
   const vehicle=useGame(s=>s.vehicle);
   const spec=vehicles.find(car=>car.id===vehicle)!;
-  const controller=useMemo(()=>{
-    const ctrl=world.createCharacterController(.03);
-    ctrl.enableAutostep(.32,.28,true);ctrl.enableSnapToGround(.27);
-    ctrl.setMaxSlopeClimbAngle(Math.PI*.28);
-    return ctrl;
+  const bike=spec.id==="motorcycle"||spec.id==="scooter";
+  const ride=rideHeight(spec.wheel);
+  const controllerRef=useRef<ReturnType<typeof world.createCharacterController>|null>(null);
+  useEffect(()=>{
+    const control=world.createCharacterController(.03);
+    control.enableAutostep(.32,.28,true);control.enableSnapToGround(.27);
+    control.setMaxSlopeClimbAngle(Math.PI*.28);
+    controllerRef.current=control;
+    return()=>{
+      controllerRef.current=null;
+      world.removeCharacterController(control);
+    };
   },[world]);
-  useEffect(()=>()=>world.removeCharacterController(controller),[controller,world]);
   const state=useRef({
     carYaw:heading,footYaw:heading,lookYaw:0,lookPitch:0,mode:"drive",roll:0,pitch:0,go:0,walkY:0,
     saved: new T.Vector3(x,.58,z),drone:new T.Vector3(x,19,z), foot:new T.Vector3(x,.88,z),
     focus:new T.Vector3(x,1.2,z), lastReport:0, hourTick:0, reset:0, vehicle:0,
-    physicsReady:false,wheel:0,orbit:0,initialized:false, jumped:false, waterTime:0, lastSafe:new T.Vector3(x,.6,z),
+    physicsReady:false,wheel:0,orbit:0,initialized:false, jumped:false, waterTime:0,
+    engine:drivetrain(), slip:0,driveLoad:0,braking:false, previousSpeed:0, hitTime:0, ground:-.14, steerAngle:0,stepClock:0,
+    lastSafe:new T.Vector3(x,.6,z),
   });
   const drag=useRef<number|null>(null);
   useEffect(()=>{
@@ -99,11 +113,11 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     const target=car.current;
     if(!target)return;
     const s=state.current;
-    s.carYaw=yaw;s.footYaw=yaw;s.lookYaw=0;s.lookPitch=0;s.go=0;s.walkY=0;s.waterTime=0;
+    s.carYaw=yaw;s.footYaw=yaw;s.lookYaw=0;s.lookPitch=0;s.go=0;s.walkY=0;s.waterTime=0;s.engine=drivetrain();s.previousSpeed=0;s.ground=ground;
     s.saved.set(px,ground+.63,pz);s.lastSafe.copy(s.saved);
     s.foot.set(px,ground+.88,pz);s.drone.set(px,ground+22,pz);
     target.setTranslation(s.saved,true);target.setLinvel({x:0,y:0,z:0},true);
-    target.setRotation(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),yaw),true);
+    target.setRotation(quat.setFromAxisAngle(liftAxis,yaw),true);
     body.current?.setTranslation(s.mode==="walk"?s.foot:{x:px,y:-200,z:pz},true);
   }
 
@@ -137,7 +151,12 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
         if(Math.abs(s.go)>6.5)announce("Slow down to exit the vehicle");
         else {
           const p=target.translation();
-          s.foot.set(p.x+Math.cos(s.carYaw)*(spec.width*.52+.60),p.y+.18,p.z-Math.sin(s.carYaw)*(spec.width*.52+.60));
+          const offset=spec.width*.52+.7, dx=Math.cos(s.carYaw)*offset,dz=-Math.sin(s.carYaw)*offset;
+          const obstruction=world.castRay(new rapier.Ray(p,{x:dx/offset,y:0,z:dz/offset}),offset,true,rapier.QueryFilterFlags.ONLY_FIXED);
+          const side=obstruction?-1:1;
+          const tx=p.x+dx*side,tz=p.z+dz*side;
+          s.foot.set(tx,groundAt(tx,tz,p.y+1.1,target)+.84,tz);
+          s.walkY=0;
           avatar.setTranslation(s.foot,true);
           capsule.current.setEnabled(true);
           s.footYaw=s.carYaw;
@@ -174,34 +193,43 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
         restore(s.lastSafe.x,s.lastSafe.z,s.carYaw,Math.max(-.14,s.lastSafe.y-.63));
         announce("Reached the edge of the playable map");return;
       }
-      const fx=Math.sin(s.carYaw),fz=Math.cos(s.carYaw),sx=fz,sz=-fx;
-      const forward=velocity.x*fx+velocity.z*fz;
-      const lateral=velocity.x*sx+velocity.z*sz;
-      const wet=game.weather==="Rain";
-      const grip=(wet?.70:1)*(hand?.32:1);
-      const cross=forward*ahead<-.8;
-      const power=cross?18:spec.power*(ahead<0?.67:1);
-      const maxSpeed=spec.max/3.6;
-      const drag=Math.abs(forward)*(.09+Math.abs(forward)*.006)+(ahead===0?1.45:0)+(hand?16:0);
-      const traction=ahead*power*(ahead>0&&!cross?Math.max(.14,1-(forward/maxSpeed)**2):1);
-      const diff=forward+traction*dt;
-      const nextSpeed=clamp(diff-Math.sign(diff)*Math.min(Math.abs(diff),drag*dt),-11,maxSpeed);
-      const steering=steer*spec.steer*Math.min(1,Math.abs(nextSpeed)*.30)*(1/(1+Math.abs(nextSpeed)*.027))*(hand?1.32:1);
-      const turn=steering*Math.sign(nextSpeed)*dt;
-      s.carYaw=wrap(s.carYaw+turn);
-      const forwardX=Math.sin(s.carYaw),forwardZ=Math.cos(s.carYaw);
-      const sideForce=lateral*Math.max(0,1-5.5*grip*dt)-turn*forward*(1-grip)*.8;
+      const fx=Math.sin(s.carYaw),fz=Math.cos(s.carYaw);
+      const forward=velocity.x*fx+velocity.z*fz, lateral=velocity.x*fz-velocity.z*fx;
       let ground=groundAt(p.x,p.z,p.y+1.65,target);
-      if(ground>p.y+.44){ground=groundAt(p.x,p.z,p.y+.18,target);}
-      let vertical=velocity.y;
-      const ride=.54+(spec.wheel-.32)*.45;
+      if(ground>p.y+.44)ground=groundAt(p.x,p.z,p.y+.18,target);
       const gap=p.y-ground;
-      if(gap<1.05)vertical+=((ride-gap)*61-vertical*8)*dt;
-      target.setRotation(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),s.carYaw),true);
-      target.setLinvel({x:forwardX*nextSpeed+forwardZ*sideForce,y:vertical,z:forwardZ*nextSpeed-forwardX*sideForce},true);
-      s.go=nextSpeed;
-      s.roll=damping(s.roll,-steering*(spec.id==="motorcycle"||spec.id==="scooter"?.27:.047),8,dt);
-      s.pitch=damping(s.pitch,cross?.052:ahead*.024,7,dt);
+      s.ground=ground;
+      const grip=game.weather==="Monsoon"?.60:game.weather==="Rain"?.78:1;
+      const throttle=Number(pressed("KeyW","ArrowUp")), brake=Number(pressed("KeyS","ArrowDown"));
+      const result=advanceDrive(s.engine,spec,{
+        dt,forward,lateral,throttle,brake,steer,handbrake:hand,grip,grounded:gap<ride+.44,
+        transmission:game.transmission,shift:look.shift,condition:game.condition,fuel:game.fuel,
+      });
+      look.shift=0;
+      s.engine=result.state;s.slip=result.slip;s.driveLoad=result.engineDemand;s.braking=result.braking;
+      if(result.changed)useGame.setState({shiftEvent:game.shiftEvent+1});
+      s.carYaw=wrap(s.carYaw+result.turn);
+      const forwardX=Math.sin(s.carYaw),forwardZ=Math.cos(s.carYaw);
+      const vertical=suspensionVelocity(velocity.y,gap,ride,dt);
+      target.setRotation(quat.setFromAxisAngle(liftAxis,s.carYaw),true);
+      target.setLinvel({x:forwardX*result.speed+forwardZ*result.lateral,y:vertical,z:forwardZ*result.speed-forwardX*result.lateral},true);
+      s.go=result.speed;
+      s.steerAngle=damping(s.steerAngle,steer*(bike?.36:.49),9,dt);
+      s.roll=damping(s.roll,result.lean,8,dt);
+      const axles=Math.min(3.5,spec.length*.64);
+      const frontGround=groundAt(p.x+fx*axles*.5,p.z+fz*axles*.5,p.y+.87,target);
+      const rearGround=groundAt(p.x-fx*axles*.5,p.z-fz*axles*.5,p.y+.87,target);
+      const slope=clamp((rearGround-frontGround)/axles,-.20,.20);
+      s.pitch=damping(s.pitch,slope+(result.braking?.046:result.engineDemand*-.031),8,dt);
+      s.stepClock+=dt;
+      const impact=impactDamage(s.previousSpeed,forward);
+      if(impact>=4&&s.stepClock-s.hitTime>.55&&!result.braking){
+        s.hitTime=s.stepClock;
+        useGame.setState({condition:Math.max(0,game.condition-impact)});
+        if(impact>=10)announce("Vehicle damaged");
+      }
+      s.previousSpeed=result.speed;
+      const nextSpeed=result.speed;
       if(loader.wet(p.x,p.z)&&ground<.18){
         s.waterTime+=dt;
         if(s.waterTime>1.1){
@@ -212,7 +240,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
         if(Math.abs(nextSpeed)<34 && loader.here(p.x,p.z))s.lastSafe.set(p.x,p.y,p.z);
       }
     }else{
-      s.go=0;
+      s.go=0;s.slip=0;s.driveLoad=0;s.braking=false;
       const direction=s.footYaw+s.lookYaw;
       const run=pressed("ShiftLeft","ShiftRight");
       const side = steer;
@@ -220,6 +248,8 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       const mx=(Math.sin(direction)*ahead+Math.cos(direction)*side)/norm;
       const mz=(Math.cos(direction)*ahead-Math.sin(direction)*side)/norm;
       if(mode==="walk"){
+        const controller=controllerRef.current;
+        if(!controller)return;
         const speed=run?6.6:3.2;
         s.walkY=Math.max(-20,s.walkY-19*dt);
         if(hand&&!s.jumped&&controller.computedGrounded())s.walkY=6.1;
@@ -260,11 +290,21 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     const right=new T.Vector3(f.z,0,-f.x);
     if(carArt.current){
       carArt.current.rotation.set(s.pitch,0,s.roll);
+      if(underbody.current)underbody.current.position.y=-ride+(s.ground<.02?.176:0);
+      if(rider.current){
+        rider.current.rotation.z=damping(rider.current.rotation.z,s.roll*.26,7,dt);
+        const head=rider.current.getObjectByName("rider-head");
+        if(head)head.rotation.y=damping(head.rotation.y,s.steerAngle*.6,7,dt);
+        for(const side of [-1,1]){
+          const arm=rider.current.getObjectByName(`rider-arm-${side}`);
+          if(arm)arm.rotation.z=s.steerAngle*side*.29;
+        }
+      }
       carArt.current.visible=mode!=="drive"||game.camera!=="Cockpit";
       if(!game.paused)s.wheel+=s.go*dt/spec.wheel;
       for(let i=0;i<4;i++){
         const wheel=carArt.current.getObjectByName(`wheel-${i}`);
-        if(wheel)wheel.rotation.x=s.wheel;
+        if(wheel){wheel.rotation.order="YXZ";wheel.rotation.x=s.wheel;wheel.rotation.y=i<(bike||spec.id==="rickshaw"?1:2)?s.steerAngle:0;}
       }
     }
     if(walker.current){
@@ -278,6 +318,19 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
         if(arm)arm.rotation.x=damping(arm.rotation.x,moving?-Math.sin(rhythm)*side*.58:0,12,dt);
       }
     }
+    if(contact.current){
+      const p=target.translation();
+      contact.current.position.set(p.x,s.ground+(s.ground<.02?.195:.082),p.z);
+      contact.current.rotation.set(-Math.PI/2,0,s.carYaw);
+      contact.current.scale.set(spec.width*.86,spec.length*.63,1);
+      contactUniforms.opacity.value=mode==="drive"&&game.camera==="Cockpit"?0:.59*Math.max(0,1-Math.abs(p.y-s.ground-ride)*.9);
+    }
+    const viewSpeed=Math.abs(s.go);
+    if(camera instanceof T.PerspectiveCamera){
+      const next=game.camera==="Cinematic"?47:game.camera==="Cockpit"?70:54+Math.min(viewSpeed*.35,12);
+      const fov=damping(camera.fov,next,5,dt);
+      if(Math.abs(camera.fov-fov)>.04){camera.fov=fov;camera.updateProjectionMatrix();}
+    }
     if(beam.current&&lightTarget.current){
       beam.current.target=lightTarget.current;
       beam.current.visible=game.headlights;
@@ -285,7 +338,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     const blink=(Date.now()%840)<460;
     if(turnLeft.current)turnLeft.current.visible=game.indicator===-1&&blink;
     if(turnRight.current)turnRight.current.visible=game.indicator===1&&blink;
-    if(brakeLights.current)brakeLights.current.visible=mode==="drive"&&pressed("Space","KeyS","ArrowDown");
+    if(brakeLights.current)brakeLights.current.visible=mode==="drive"&&s.braking;
 
     const desired=position.clone(), focus=position.clone();
     if(game.camera==="Cockpit") {
@@ -300,9 +353,9 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       desired.z+=Math.sin(s.orbit+yaw)*10;
       focus.y+=.55;
     } else {
-      const distance=mode==="drive"?spec.length*.68+4.35:mode==="walk"?4.6:11;
-      desired.addScaledVector(f,-distance).addScaledVector(right,mode==="drive"?.88:.22);
-      desired.y+=(mode==="drive"?2.34+spec.height*.51:mode==="walk"?2.16:5.5)+s.lookPitch*distance;
+      const distance=mode==="drive"?spec.length*.59+3.78+Math.min(viewSpeed*.047,1.85):mode==="walk"?4.6:11;
+      desired.addScaledVector(f,-distance).addScaledVector(right,mode==="drive"?.62:.22);
+      desired.y+=(mode==="drive"?2.16+spec.height*.51:mode==="walk"?2.16:5.5)+s.lookPitch*distance;
       focus.addScaledVector(f,mode==="drive"?8.5:mode==="walk"?1.5:11);
       focus.y+=mode==="drive"?1.12:mode==="walk"?.55:-2.0;
     }
@@ -324,9 +377,10 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       const velocity=target.linvel();
       const kmh=mode==="drive"?Math.round(Math.hypot(velocity.x,velocity.z)*3.6):mode==="drone"&&pressed("KeyW","KeyA","KeyS","KeyD")?(pressed("ShiftLeft","ShiftRight")?151:83):0;
       const hourTick=clock.elapsedTime-s.hourTick;s.hourTick=clock.elapsedTime;
-      const gear=s.go<-.5?"R":kmh<2?"N":String(Math.min(6,1+Math.floor(kmh/31)));
+      const gear=mode!=="drive"?"N":s.engine.gear===-1?"R":s.engine.gear===0||(kmh<2&&!s.driveLoad&&game.transmission==="Automatic")?"N":String(s.engine.gear);
+      const fuel=mode==="drive"&&!game.paused?Math.max(0,game.fuel-Math.min(.25,hourTick)*(.003+s.driveLoad*.026+Math.abs(s.go)*.0004)):game.fuel;
       useGame.setState({
-        point:[position.x,position.z],speed:kmh,rpm:mode==="drive"?Math.min(1,.14+(kmh%31)/48+(pressed("KeyW")?.17:0)):0,
+        point:[position.x,position.z],speed:kmh,rpm:mode==="drive"?s.engine.rpm:0,fuel,slip:s.slip,driveLoad:s.driveLoad,braking:s.braking,
         yaw,gear,altitude:Math.max(0,Math.round(position.y)),
         hour:game.timeRunning&&!game.paused?(game.hour+Math.min(.25,hourTick)*.006)%24:game.hour,
       });
@@ -336,13 +390,13 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
   return <>
     <RigidBody ref={car} colliders={false} position={[x,.57,z]} enabledRotations={[false,true,false]} mass={1200} angularDamping={8} ccd canSleep={false}>
       <CuboidCollider args={[spec.width*.47,.41,spec.length*.47]} friction={.29} restitution={.08}/>
-      <group position={[0,-(.54+(spec.wheel-.32)*.45),0]}>
+      <group ref={underbody} position={[0,-ride+.176,0]}>
         <Suspense fallback={<mesh position={[0,.57,0]} castShadow><boxGeometry args={[spec.width,.55,spec.length]}/><meshStandardMaterial color={spec.accent}/></mesh>}>
-          <CarModel spec={spec} modelRef={carArt}/>
+          <CarModel spec={spec} modelRef={carArt}>{bike&&<Rider riderRef={rider} compact={spec.id==="scooter"}/>}</CarModel>
         </Suspense>
         <group>
           <object3D ref={lightTarget} position={[0,.1,21]}/>
-          <spotLight ref={beam} position={[0,spec.height*.55,spec.length*.51]} intensity={115} distance={44} angle={.35} penumbra={.63} color="#fdf2d4" visible={false}/>
+          <spotLight ref={beam} position={[0,spec.height*.55,spec.length*.51]} intensity={161} distance={55} angle={.37} penumbra={.63} color="#fdf2d4" visible={false}/>
           <group ref={brakeLights} visible={false}>
             {[-1,1].map(side=><mesh key={side} position={[spec.width*.32*side,spec.height*.42,-spec.length*.51]}>
               <boxGeometry args={[spec.width*.20,.068,.042]}/><meshBasicMaterial color="#ff1a31"/>
@@ -356,5 +410,11 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     </RigidBody>
     <RigidBody ref={body} colliders={false} type="kinematicPosition" position={[x,-200,z]}><CapsuleCollider ref={capsule} args={[.52,.28]} sensor={false} collisionGroups={0x00020001}/></RigidBody>
     <Driver model={walker}/>
+    <mesh ref={contact} renderOrder={1}>
+      <planeGeometry args={[2,2]}/>
+      <shaderMaterial transparent depthWrite={false} polygonOffset polygonOffsetFactor={-3} uniforms={contactUniforms}
+        vertexShader="varying vec2 p;void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}"
+        fragmentShader="varying vec2 p;uniform float opacity;void main(){gl_FragColor=vec4(.006,.011,.014,opacity*max(0.,1.-dot(p,p))*max(0.,1.-dot(p,p)));}"/>
+    </mesh>
   </>;
 }
