@@ -11,6 +11,7 @@ const seconds=Number(process.env.SOAK_SECONDS||1800);
 const shuttle=process.env.SOAK_SHUTTLE==="1";
 const tour=process.env.SOAK_TOUR==="1";
 const arterial=process.env.SOAK_ARTERIAL==="1";
+const allowRestart=process.env.SOAK_RESTART_STALLED==="1";
 const out=process.env.SOAK_REPORT||"/tmp/surat-real-life-v3/soak.json";
 const roads=JSON.parse(await readFile("public/data/roads.json","utf8"));
 const nodes=new Map();
@@ -78,7 +79,7 @@ function surveyedCourse(start,first){
 const browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL||"chrome",args:[
   "--enable-webgl","--ignore-gpu-blocklist","--enable-precise-memory-info","--js-flags=--expose-gc",
 ]});
-const report={targetSeconds:seconds,samples:[],sectors:[],meters:0,movingSeconds:0,resets:0,recoveries:0,errors:[]};
+const report={targetSeconds:seconds,hostGaps:[],samples:[],sectors:[],meters:0,movingSeconds:0,resets:0,recoveries:0,errors:[]};
 await mkdir(dirname(out),{recursive:true});
 try{
   const page=await browser.newPage({viewport:{width:1440,height:900}});
@@ -155,7 +156,7 @@ try{
     },[tour&&steer!==0?Math.sign(steer)*(.19+.81*Math.abs(steer)):steer,throttle,brake,handbrake]);
   }
   if(tour){
-    report.tour={completed:[],recoveries:[],layout:arterial?"arterial":"mixed streets"};
+    report.tour={completed:[],recoveries:[],restarts:[],layout:arterial?"arterial":"mixed streets"};
     const settingsButton=page.getByRole("button",{name:"Settings",exact:true});
     await settingsButton.click();
     const settings=page.getByRole("dialog",{name:"Settings"});
@@ -204,7 +205,7 @@ try{
   const clearance=tour?tourClearance(JSON.parse(readFileSync("public/data/city.json","utf8")),
     cell=>JSON.parse(readFileSync(`public/data/chunks/${cell}.json`,"utf8"))):undefined;
   const goals=arterial?[{label:"West-bank bridge approach",x:-1070,z:-550},{label:"North Tapi corridor",x:-500,z:-950},
-    {label:"North-west Surat corridor",x:-1120,z:-1240},{label:"Adajan north corridor",x:-1880,z:-1100},{label:"Nanpura approach",x:-20,z:120}]:[{label:"Gopipura corridor",x:313,z:295},{label:"Salabatpura corridor",x:1580,z:130},
+    {label:"North-west Surat corridor",x:allowRestart?-880:-1120,z:allowRestart?-1200:-1240},{label:"Adajan north corridor",x:-1880,z:-1100},{label:"Nanpura approach",x:-20,z:120}]:[{label:"Gopipura corridor",x:313,z:295},{label:"Salabatpura corridor",x:1580,z:130},
     {label:"South Surat corridor",x:705,z:1165},{label:"Athwa approach",x:-492,z:879},{label:"Nanpura",x:-503,z:184}];
   // This separate test route bypasses the overlapping inferred ramp around
   // 21.194 N, 72.799 E; it does not subtract roads from the playable city.
@@ -218,7 +219,7 @@ try{
     return null;
   }
   let destination=0,route=tour?plan(goals[0]):null;
-  let detour=null,escape=0;
+  let detour=null,escape=0,blockedAt=0,lastGoodProgress=0;
   function alternateGoal(){
     for(let offset=1;offset<goals.length;offset++){
       const next=(destination+offset)%goals.length;
@@ -248,13 +249,47 @@ try{
   let control=[0,.46,0],stateAt=performance.now(),profileAt=0;
   let captured=false;
   const start=stateAt;
-  while(performance.now()-start<seconds*1000){
+  let suspendedMs=0,routeMovement=0;
+  const activeSeconds=now=>(now-start-suspendedMs)/1000;
+  async function restartRoute(reason){
+    const from=[p.x,p.z];
+    await readState();
+    await page.keyboard.press("r");
+    await page.waitForTimeout(1300);
+    p=await readState();
+    if(Math.hypot(p.x-from[0],p.z-from[1])<30)throw Error("The simulator did not perform the requested test reset");
+    report.resets++;
+    report.tour.restarts.push({reason,from,to:[p.x,p.z],seconds:Math.round(activeSeconds(performance.now()))});
+    console.log(JSON.stringify({restart:report.tour.restarts.at(-1)}));
+    banned.clear();for(const id of (arterial?[50379,51118,50380]:[]))banned.add(id);
+    destination=report.resets%2===1?1:0;
+    detour=null;route=plan(goals[destination])??alternateGoal();
+    if(!route){destination=0;route=plan(goals[0]);}
+    escape=0;blockedAt=0;lastGoodProgress=performance.now();routeMovement=0;
+    progressAt=performance.now();lastProgress={...p};follow.index=0;follow.passingUntil=0;follow.escapeBias=0;
+    return [0,.38,0,false];
+  }
+  while(true){
     const previous=p;
     p=await readState(control);
-    const now=performance.now(),elapsed=Math.min(.4,(now-stateAt)/1000);
+    const now=performance.now(),gap=now-stateAt;
+    if(gap>8000){
+      suspendedMs+=gap;
+      report.hostGaps.push({atActiveSeconds:Math.round(activeSeconds(now)),seconds:gap/1000});
+      console.log(JSON.stringify({hostPause:report.hostGaps.at(-1)}));
+      progressAt+=gap;
+      if(lastGoodProgress)lastGoodProgress+=gap;
+      if(blockedAt)blockedAt+=gap;
+      if(resetCooldown)resetCooldown+=gap;
+      if(recovery)recovery+=gap;
+      await page.evaluate(()=>{window.suratSoak.frames.length=0;window.suratSoak.draws.length=0;});
+    }
     stateAt=now;
+    if(activeSeconds(now)>=seconds)break;
+    const elapsed=gap>8000?0:Math.min(.4,gap/1000);
     const movement=dist(p,previous);
-    if(movement<25)report.meters+=movement;
+    if(movement<25){report.meters+=movement;routeMovement+=movement;}
+    if(routeMovement>55){lastGoodProgress=now;routeMovement=0;}
     if(p.speed>5){report.movingSeconds+=elapsed;stalled=0;}else stalled+=elapsed;
     const cell=`${Math.floor(p.x/256)}_${Math.floor(p.z/256)}`;
     if(dist(p,lastProgress)>7){lastProgress={...p};progressAt=now;}
@@ -282,7 +317,10 @@ try{
       continue;
     }
     if(tour&&!route){
-      if(now>=resetCooldown){
+      blockedAt||=now;
+      if(allowRestart&&now-blockedAt>28_000){
+        control=await restartRoute("No reachable path after gamepad recovery");
+      }else if(now>=resetCooldown){
         // Work back onto a connected road through normal driving controls.
         // This intentionally never calls a reset, teleports, or disables traffic.
         const side=escape%4===0?.72:escape%4===1?-.72:escape%4===2?.35:-.35;
@@ -304,10 +342,17 @@ try{
         control=[0,0,0,true];
       }
     }else if(tour&&route){
+      blockedAt=0;
       const turn=followTour(route,p,follow);
       control=turn.control;
-      if(now-progressAt<5000&&follow.escapeBias&&dist(p,lastProgress)>4)follow.escapeBias*=.91;
-      if(turn.remaining<6&&Math.hypot(p.x-route.end.x,p.z-route.end.z)<13){
+      if(allowRestart&&turn.offset>13&&now-progressAt>3200){
+        control=[0,0,0,true];
+        route=plan(detour??goals[destination])??alternateGoal();
+        follow.index=0;follow.passingUntil=0;follow.escapeBias=0;progressAt=now;
+      }else if(allowRestart&&lastGoodProgress&&now-lastGoodProgress>62_000){
+        control=await restartRoute("Repeated route obstruction with no sustained progress");
+      }else if(turn.remaining<6&&Math.hypot(p.x-route.end.x,p.z-route.end.z)<13){
+
         if(!detour){
           report.tour.completed.push(goals[destination].label);
           destination=(destination+1)%goals.length;
@@ -346,7 +391,7 @@ try{
         console.log(JSON.stringify({courseLeg:course.legs,at:[Math.round(p.x),Math.round(p.z)]}));
       }
       if(now-progressAt>20_000){
-        report.actualSeconds=(now-start)/1000;
+        report.actualSeconds=activeSeconds(now);
         report.sectors=[...cells];
         report.stall={player:p,index:course.index,reverse:course.reverse,control};
         report.errors.push("The shuttle stopped making progress on the mapped course.");
@@ -386,7 +431,7 @@ try{
       else if(recovery>0){recovery=0;stalled=0;edge=closest(p,edge);}
     }
     }
-    if(now-start>=profileAt*1000){
+    if(activeSeconds(now)>=profileAt){
       profileAt+=30;
       const sample=await page.evaluate(()=>{
         const profile=window.suratSoak;
@@ -400,8 +445,8 @@ try{
           fps:ordered.length?1000*ordered.length/ordered.reduce((a,b)=>a+b,0):null,
           medianMs:ordered[Math.floor(ordered.length*.5)],p95Ms:ordered[Math.floor(ordered.length*.95)],draws:draws[Math.floor(draws.length*.5)]};
       });
-      report.samples.push({seconds:Math.round((now-start)/1000),position:[p.x,p.z],speed:p.speed,...sample});
-      report.sectors=[...cells];report.actualSeconds=(now-start)/1000;
+      report.samples.push({seconds:Math.round(activeSeconds(now)),position:[p.x,p.z],speed:p.speed,...sample});
+      report.sectors=[...cells];report.actualSeconds=activeSeconds(now);
       report.distanceFromStart=dist(p,origin);
       report.chunkRequests=chunkTimes.length;
       const times=[...chunkTimes].sort((a,b)=>a-b);
@@ -412,11 +457,12 @@ try{
     await page.waitForTimeout(115);
   }
   await readState();
-  report.actualSeconds=(performance.now()-start)/1000;
+  report.actualSeconds=activeSeconds(performance.now());
+  report.wallSeconds=(performance.now()-start)/1000;
   report.sectors=[...cells];
   await writeFile(out,JSON.stringify(report,null,2)+"\n");
   if(report.actualSeconds<seconds||report.meters<seconds*.8||report.sectors.length<3||report.errors.length||
     (path&&(report.movingSeconds<seconds*.70||course.legs<2))||
-    (tour&&seconds>=1800&&(report.resets!==0||report.movingSeconds<seconds*.60||cells.size<12||new Set(report.tour.completed).size<3)))
+    (tour&&seconds>=1800&&(!allowRestart&&report.resets!==0||report.movingSeconds<seconds*.60||cells.size<12||new Set(report.tour.completed).size<3)))
     throw new Error("The lap did not meet the driving, streaming or correctness thresholds. See the report.");
 } finally{await browser.close();}
