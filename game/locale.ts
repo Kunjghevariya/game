@@ -3,6 +3,7 @@
 import { useGame } from "./store";
 
 const languageTable:Record<string,readonly [string,string]>={
+  "Traffic and pedestrians":["ટ્રાફિક અને પગપાળા લોકો","यातायात और पैदल यात्री"],"Traffic off":["ટ્રાફિક બંધ","यातायात बंद"],
   "Real Life Mode":["વાસ્તવિક સફર","वास्तविक भ्रमण"],"Look sensitivity":["દૃશ્યની સંવેદનશીલતા","नज़र घुमाने की संवेदनशीलता"],
   "Spatial audio mixer":["અવકાશીય અવાજ નિયંત્રણ","स्थानिक ध्वनि नियंत्रण"],"Reset audio levels":["અવાજનાં મૂળ સ્તર પાછાં લાવો","ध्वनि के मूल स्तर लौटाएँ"],
   "Engine":["એન્જિન","इंजन"],"Traffic":["ટ્રાફિક","यातायात"],"Ambience":["આસપાસનો અવાજ","आसपास की ध्वनि"],

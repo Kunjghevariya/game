@@ -14,6 +14,7 @@ type Lane = {id:string;road:Road; from:Node; to:Node; angle:number; length:numbe
 type Node = {id:string;x:number; z:number; y:number; lanes:Lane[]; signal:boolean};
 type Actor = {lane:Lane|null; t:number; speed:number; seed:number; x:number;y:number;z:number;angle:number;braking:boolean;side:number;lastCross:string;stride:number;crossing:{x:number;z:number;toX:number;toZ:number;t:number}|null;blocked:number};
 const carCount=32, walkingCount=16, junctionCount=20;
+const quiet={traffic:0,people:0};
 const palettes=["#c1bbc8","#d29c88","#b3aebf","#a4aa83","#cfb9af","#9679b8","#677c98","#cbb763"].map(v=>new T.Color(v));
 const colors=["#ff4961","#ffc265","#77dc9f"].map(v=>new T.Color(v));
 const paintRickshaw=new T.Color("#578556"),paintScooter=new T.Color("#b0976a");
@@ -125,7 +126,7 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
     if(!car||!cabin||!headlight||!tail||!ped||!head||!pole||!bulb||!stripe||!legs||!wheels)return;
     const state=useGame.getState();
     if(!state.ready||state.paused)return;
-    const [px,pz]=state.point, cfg=presets[state.quality],dt=Math.min(.045,raw), a=active.current, now=Date.now();
+    const [px,pz]=state.point, cfg=state.trafficEnabled?presets[state.quality]:quiet,dt=Math.min(.045,raw), a=active.current, now=Date.now();
     const playerVehicle=vehicles.find(vehicle=>vehicle.id===state.vehicle);
     const playerBuffer=state.mode==="drive"?Math.max(0,((playerVehicle?.length??4.4)-4.4)*.5):0;
     a.sim+=dt;a.refresh+=dt;

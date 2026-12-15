@@ -258,10 +258,13 @@ function SettingsPanel(){
   const quality=useGame(s=>s.quality), hour=useGame(s=>s.hour),timeRunning=useGame(s=>s.timeRunning),weather=useGame(s=>s.weather);
   const audio=useGame(s=>s.audio), volume=useGame(s=>s.volume), channelLevels=useGame(s=>s.channelLevels);
   const transmission=useGame(s=>s.transmission),cinematicFx=useGame(s=>s.cinematicFx), sensitivity=useGame(s=>s.lookSensitivity);
+  const traffic=useGame(s=>s.trafficEnabled);
   return <div className="settings-content">
     <div className="setting"><div><strong>{t("Graphics quality")}</strong><small>{t("Controls render distance, shadows and traffic density.")}</small></div>
       <div className="segmented">{(Object.keys(presets) as Quality[]).map(option=><button key={option} type="button" aria-pressed={quality===option} onClick={()=>useGame.setState({quality:option})}>{t(option)}</button>)}</div>
     </div>
+    <div className="setting"><div><strong>{t("Traffic and pedestrians")}</strong></div>
+      <button type="button" role="switch" aria-label={t("Traffic and pedestrians")} aria-checked={traffic} className="switch" onClick={()=>useGame.setState({trafficEnabled:!traffic})}/></div>
     <div className="setting"><div><strong>{t("Weather")}</strong><small>{t("Change the conditions over Surat.")}</small></div><div className="segmented">
       {(["Clear","Rain","Fog","Monsoon"] as const).map(option=><button key={option} type="button" aria-pressed={weather===option} onClick={()=>useGame.setState({weather:option,weatherOrigin:"simulation",weatherObserved:null})}>{t(option)}</button>)}
     </div></div>
@@ -346,6 +349,7 @@ function Overlay({city,places,embedded=false}: {city?:City;places:Landmark[];emb
 export default function Simulator() {
   const t=useLocale(),locale=useGame(s=>s.locale),pad=useGame(s=>s.padConnected),realLife=useGame(s=>s.realLife);
   const [city,setCity]=useState<City>();
+  const traffic=useGame(s=>s.trafficEnabled);
   const [error,setError]=useState("");
   const [garageTab,setGarageTab]=useState<"garage"|"activities">("garage");
   const loader=useMemo(()=>city?new ChunkLoader(city):undefined,[city]);
@@ -401,7 +405,7 @@ export default function Simulator() {
     <main className="dashboard">
       <div className="intro">
         <div><div className="eyebrow"><MapPin size={13}/> {t("GUJARAT, INDIA")}</div><h1>{t("Explore")} <em>{t("Surat.")}</em></h1></div>
-        <div className="telemetry"><div className="coords"><Crosshair size={15}/> {coordinate[1].toFixed(4)}° N <span>·</span> {coordinate[0].toFixed(4)}° E</div><span className="sim-tag"><span className={ready?"dot online":"dot"}/> {t("Simulated traffic")}</span></div>
+        <div className="telemetry"><div className="coords"><Crosshair size={15}/> {coordinate[1].toFixed(4)}° N <span>·</span> {coordinate[0].toFixed(4)}° E</div><span className="sim-tag"><span className={ready?"dot online":"dot"}/> {t(traffic?"Simulated traffic":"Traffic off")}</span></div>
       </div>
       <div className="dashboard-grid">
         <div className="game-column">

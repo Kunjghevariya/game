@@ -129,6 +129,13 @@ try{
   await page.goto(url,{waitUntil:"domcontentloaded"});
   await page.locator(".mode-tag .online").waitFor({timeout:30_000});
   await page.mouse.click(200,165);
+  if(process.env.SOAK_QUIET==="1"){
+    await page.getByRole("button",{name:"Settings",exact:true}).click();
+    const settings=page.getByRole("dialog",{name:"Settings"});
+    await settings.getByRole("switch",{name:"Traffic and pedestrians",exact:true}).click();
+    await settings.getByRole("button",{name:"Close dialog"}).click();
+  }
+  report.traffic=process.env.SOAK_QUIET!=="1";
   async function readState(control=[0,0,0,false]){
     return page.evaluate(([steer,throttle,brake,handbrake=false])=>{
       const pad=navigator.getGamepads()[0];pad.axes[0]=-steer;
@@ -136,7 +143,8 @@ try{
       Object.assign(pad.buttons[6],{value:brake,pressed:brake>.01});
       Object.assign(pad.buttons[0],{value:Number(handbrake),pressed:handbrake});
       const node=document.querySelector(".place-hud");
-      return {x:Number(node.dataset.worldX),z:Number(node.dataset.worldZ),yaw:Number(node.dataset.worldYaw),speed:Number(node.dataset.speed)};
+      return {x:Number(node.dataset.worldX),z:Number(node.dataset.worldZ),yaw:Number(node.dataset.worldYaw),speed:Number(node.dataset.speed),
+        gear:document.querySelector(".gear")?.textContent,notice:document.querySelector(".notice")?.textContent};
     },control);
   }
   if(process.env.SOAK_BRIDGE==="1"){
@@ -188,6 +196,7 @@ try{
   let laneVariation=0;
   const cells=new Set();
   let control=[0,.46,0],stateAt=performance.now(),profileAt=0;
+  let captured=false;
   const start=stateAt;
   while(performance.now()-start<seconds*1000){
     const previous=p;
@@ -200,6 +209,10 @@ try{
     const cell=`${Math.floor(p.x/256)}_${Math.floor(p.z/256)}`;
     if(dist(p,lastProgress)>7){lastProgress={...p};progressAt=now;}
     cells.add(cell);
+    if(process.env.SOAK_CAPTURE&&!captured&&path&&dist(p,origin)>68){
+      captured=true;
+      await page.screenshot({path:process.env.SOAK_CAPTURE});
+    }
     if(cell!==lastSector){console.log(JSON.stringify({entered:cell,at:[Math.round(p.x),Math.round(p.z)]}));lastSector=cell;}
     if(!path&&now-progressAt>17_000&&now>=resetCooldown){
       if(edge)detours.add(edge.b);
@@ -229,8 +242,10 @@ try{
       if(now-progressAt>20_000){
         report.actualSeconds=(now-start)/1000;
         report.sectors=[...cells];
+        report.stall={player:p,index:course.index,reverse:course.reverse,control};
         report.errors.push("The shuttle stopped making progress on the mapped course.");
         await writeFile(out,JSON.stringify(report,null,2)+"\n");
+        await page.screenshot({path:out.replace(/\.json$/,"-stall.png")});
         throw new Error("The shuttle stopped making progress on the mapped course.");
       }
     }else{

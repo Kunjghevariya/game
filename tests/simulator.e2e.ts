@@ -413,3 +413,16 @@ for(const format of ["points","tiles","splat"] as const)test(`Real Life streams 
   await page.getByRole("button",{name:"Real Life Mode",exact:true}).click();
   await expect(page.getByText("1 captured models",{exact:true})).toBeVisible();
 });
+
+test("quiet exploration turns off simulated traffic and persists the choice",async({page})=>{
+  await boot(page);
+  await page.getByRole("button",{name:"Settings",exact:true}).click();
+  const settings=page.getByRole("dialog",{name:"Settings"});
+  const traffic=settings.getByRole("switch",{name:"Traffic and pedestrians"});
+  await expect(traffic).toHaveAttribute("aria-checked","true");
+  await traffic.click();
+  await settings.getByRole("button",{name:"Close dialog"}).click();
+  await expect(page.getByText("Traffic off",{exact:true})).toBeVisible();
+  await boot(page);
+  await expect(page.getByText("Traffic off",{exact:true})).toBeVisible();
+});
