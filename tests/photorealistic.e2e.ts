@@ -67,3 +67,25 @@ test("invalid reconstruction collider leaves its footprint and simulator availab
   await page.keyboard.up("w");
   expect(errors).toEqual([]);
 });
+
+test("a complete optical replacement publishes only after its independent collider is ready",async({page})=>{
+  let releaseCollision:()=>void=()=>{};
+  const hold=new Promise<void>(resolve=>{releaseCollision=resolve;});
+  await page.route("**/pilot/reconstruction/manifest.json",route=>route.fulfill({json:{schema:1,assets:[{
+    id:"collider-readiness-fixture",type:"glb",url:"finish.glb",collision:"pending.json",footprints:["1:-490,174"],
+    center:[-490,174],transform:{translation:[-490,2,174],yaw:0,scale:1},evidence:{class:"synthetic"},
+  }]}}));
+  await page.route("**/pilot/reconstruction/finish.glb",async route=>route.fulfill({body:await readFile("public/models/sports.glb"),contentType:"model/gltf-binary"}));
+  await page.route("**/pilot/reconstruction/pending.json",async route=>{
+    await hold;
+    await route.fulfill({json:{vertices:[-490,2,174,-489,2,174,-490,3,174],indices:[0,1,2]}});
+  });
+  try{
+    const optical=page.waitForResponse(response=>response.url().endsWith("/finish.glb"));
+    await page.goto("/");
+    await optical;
+    await expect(page.locator(".capture-badge")).toHaveCount(0);
+    releaseCollision();
+    await expect(page.locator(".capture-badge")).toContainText("1 captured models");
+  }finally{releaseCollision();}
+});

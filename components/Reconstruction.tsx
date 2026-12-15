@@ -44,6 +44,7 @@ function MountedCapture({model,loader}:{model:Model;loader:ChunkLoader}){
   const optical=useRef(false);
   useFrame(()=>{
     if(tiles.current){
+      tiles.current.group.updateWorldMatrix(true,false);
       camera.updateMatrixWorld();
       tiles.current.setResolution(camera,size.width,size.height);
       tiles.current.update();
@@ -84,7 +85,7 @@ function MountedCapture({model,loader}:{model:Model;loader:ChunkLoader}){
     const tileLoaded=()=>{mountedTiles++;loaded();};
     const tileDisposed=()=>{
       mountedTiles=Math.max(0,mountedTiles-1);
-      if(mountedTiles===0){optical.current=false;unpublish();}
+      if(mountedTiles===0){optical.current=false;container.visible=false;unpublish();}
     };
     if(model.collision)void fetch(`${root}/${model.collision}`,{signal:request.signal}).then(async response=>{
       if(!response.ok)throw Error("Capture collider unavailable");
@@ -126,7 +127,7 @@ function MountedCapture({model,loader}:{model:Model;loader:ChunkLoader}){
         renderer.lruCache.maxSize=52;renderer.lruCache.maxBytesSize=85*1024*1024;
         renderer.addEventListener("load-model",tileLoaded);
         renderer.addEventListener("dispose-model",tileDisposed);
-        container.visible=true;container.add(renderer.group);tiles.current=renderer;
+        container.add(renderer.group);tiles.current=renderer;
         cleanupOptics=()=>{
           tiles.current=null;
           renderer.removeEventListener("load-model",tileLoaded);
@@ -140,7 +141,7 @@ function MountedCapture({model,loader}:{model:Model;loader:ChunkLoader}){
         const spark=new SparkRenderer({renderer:gl,maxStdDev:2,depthTest:true,depthWrite:false});
         spark.renderOrder=10;
         const splat=new SplatMesh({url,raycastable:false});
-        container.visible=true;scene.add(spark);container.add(splat);
+        scene.add(spark);container.add(splat);
         cleanupOptics=()=>{container.remove(splat);scene.remove(spark);splat.dispose();spark.dispose();};
         await splat.initialized;
         loaded();
