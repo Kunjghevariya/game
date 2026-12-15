@@ -96,10 +96,14 @@ const mapillary = {status:complete ? "complete" : providerCells.length ? "partia
   summary:providerCells.length && (complete || unique.length) ? summarizeImagery(unique, reviews) : null,
   ...(includePositions && unique.length ? {positions:unique} : {})};
 const positiveControl = sampled.length ? await sampleKarta([40.758,-73.9855],500) : null;
+const catalogue = JSON.parse(await readFile("public/pilot/reconstruction/manifest.json", "utf8"));
+const surveyed = catalogue.assets.filter(asset => asset.evidence?.class === "surveyed-reconstruction" && asset.evidence.checkpoint);
+const photographed = catalogue.assets.filter(asset => asset.evidence?.class === "photo-verified-facade");
+const evidenceCount = new Set([...surveyed,...photographed].map(asset => asset.evidence.captureReference)).size;
 const report = {schema:1, observedAt:new Date().toISOString(), bounds, mapillary,
   kartaview:{status:sampled.length ? "sampled" : "not-requested", licence:"CC-BY-SA-4.0", samples:sampled, positiveControl},
-  approvedCaptureSets:0, surveyedReconstructions:0, photoVerifiedFacades:0, verifiedStorefronts:0,
-  corridor:{id:"nanpura-957735761",status:"blocked",requires:["Approved overlapping images", "Measured controls", "Independent checkpoints"]}};
+  approvedCaptureSets:evidenceCount, surveyedReconstructions:new Set(surveyed.flatMap(asset=>asset.footprints)).size, photoVerifiedFacades:photographed.length, verifiedStorefronts:0,
+  corridor:{id:"nanpura-957735761",status:surveyed.some(asset=>asset.id==="nanpura-957735761")?"surveyed":"blocked",requires:["Approved overlapping images", "Measured controls", "Independent checkpoints"]}};
 await mkdir(dirname(output),{recursive:true});
 await writeFile(output,JSON.stringify(report,null,2)+"\n");
 console.log(`Mapillary ${mapillary.status}. ${sampled.length} KartaView samples. Wrote ${output}.`);
