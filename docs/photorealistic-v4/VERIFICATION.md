@@ -58,7 +58,7 @@ Tests ran in installed Chrome on Apple M3 Metal. Browser touch emulation was exe
 
 ## Browser and unit checks
 
-The production build and TypeScript checks passed. All 61 unit tests passed, including the 53 V3 cases. All 18 original browser gameplay checks and three new V4 checks passed in installed Chrome. The dependency audit reported zero known vulnerabilities. The V4 checks exercised a fresh Real Life session and persisted view settings, local image masking and export, and render fallback when a replacement collider is invalid.
+The production build and TypeScript checks passed. All 61 unit tests passed, including the 53 V3 cases. All 18 original browser gameplay checks and four new V4 checks passed in installed Chrome. The dependency audit reported zero known vulnerabilities. The V4 checks exercised a fresh Real Life session and persisted view settings, local image masking and export, render fallback when a replacement collider is invalid, and the publication gate while a valid collider is still loading. The closed-lid host audio route returned no analyser signal in one attempt. The final Chrome test used a silent audio sink and verified the mixer signal and the in-app mute. [Chrome Web Audio output devices](https://developer.chrome.com/blog/audiocontext-setsinkid)
 
 A browser search for the newly indexed New Civil Hospital returned a 3.4 km road route. The listing showed Overture provenance and the lack of verified entrance data. [Expanded directory](captures/expanded-directory.webp) · [Capture workspace](captures/capture-workspace.webp)
 
@@ -77,3 +77,9 @@ caffeinate -is env SOAK_TOUR=1 SOAK_ARTERIAL=1 SOAK_RESTART_STALLED=1 \
 The next north-bank run covered 6.49 km over 21 sectors with normal simulated traffic and pedestrians. It reached three area waypoints in 13 minutes 58 seconds and ended after a route calculation failed at the transition out of the third waypoint. It recorded five recovery attempts and zero driver resets. This trial does not satisfy the 30-minute requirement. The route and recovery procedure were revised again. [North-bank trial](soak-north-bank-interrupted.json)
 
 An additional attempt was suspended by macOS clamshell sleep for 901 seconds. Its wall-clock expiry was rejected as a driving endurance result. The runner now records gaps in its host clock and excludes them from active test time. The keep-awake assertion is scoped to the test process. [Host-suspended attempt](soak-host-suspended.json)
+
+## Completed traffic-enabled endurance run
+
+The High cockpit benchmarks above are short comparison captures. The sustained drive used Medium graphics, the Real Life cockpit and normal simulated traffic and pedestrians at 1440 × 900 in installed Chrome on the Apple M3. The driver used virtual gamepad controls and the game's reset command. The test ran for 30 active minutes in one browser session and covered 13.42 km through 21 streamed sectors. It reached 3 area waypoints (West-bank bridge approach, North Tapi corridor, North-west Surat corridor). Telemetry measured 25 minutes 13 seconds above 5 km/h (84.1% of active time). It recorded 2 in-game resets, 14 recovery manoeuvres, 0 page errors and 0 host sleep gaps. Setup and recovery used the shipped game controls. [Raw endurance results](soak-active.json)
+
+The median 30-second window averaged 59.9 FPS with a 16.7 ms window p95. The median window recorded 97 game draw calls per frame. Post-collection JavaScript heap measured 46.1 MiB at setup and 66.9 MiB in the last full sample, with a 52.6–66.9 MiB range during the last ten minutes. 121 sampled sector requests measured 4.5 ms p50 and 21.6 ms p95. Other browser checks overlapped the early minutes. Later frame statistics cover the active simulator session on the same machine.
