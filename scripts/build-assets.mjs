@@ -1,6 +1,6 @@
 import { mkdir,writeFile } from "node:fs/promises";
 import { Document, NodeIO } from "@gltf-transform/core";
-import { EXTMeshoptCompression } from "@gltf-transform/extensions";
+import { EXTMeshoptCompression, KHRMaterialsClearcoat, KHRMaterialsEmissiveStrength } from "@gltf-transform/extensions";
 import { MeshoptEncoder, MeshoptDecoder } from "meshoptimizer";
 import { BoxGeometry, BufferGeometry, Float32BufferAttribute, CylinderGeometry, SphereGeometry, Color } from "three";
 
@@ -14,7 +14,7 @@ const models = {
   bus: {length:9.0,width:2.42,wheel:.48,paint:"#6384d6",style:"bus",height:3.02},
 };
 await MeshoptEncoder.ready;
-const io = new NodeIO().registerExtensions([EXTMeshoptCompression]).registerDependencies({
+const io = new NodeIO().registerExtensions([EXTMeshoptCompression,KHRMaterialsClearcoat,KHRMaterialsEmissiveStrength]).registerDependencies({
   "meshopt.encoder": MeshoptEncoder,
   "meshopt.decoder": MeshoptDecoder,
 });
@@ -24,19 +24,26 @@ await mkdir("public/audio",{recursive:true});
 for (const [id,spec] of Object.entries(models)) {
   const doc=new Document(), buffer=doc.createBuffer(), scene=doc.createScene(id);
   doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({method:EXTMeshoptCompression.EncoderMethod.QUANTIZE});
+  const clearcoat=doc.createExtension(KHRMaterialsClearcoat);
+  const emissionStrength=doc.createExtension(KHRMaterialsEmissiveStrength);
   const materials={};
   function material(name, color, metal=0, roughness=.55, emission=0) {
     const c=new Color(color);
     const m=doc.createMaterial(name).setBaseColorFactor([c.r,c.g,c.b,1]).setMetallicFactor(metal).setRoughnessFactor(roughness);
-    if(emission)m.setEmissiveFactor([c.r*emission,c.g*emission,c.b*emission]);
+    if(emission){
+      m.setEmissiveFactor([c.r*emission,c.g*emission,c.b*emission]);
+      m.setExtension("KHR_materials_emissive_strength",emissionStrength.createEmissiveStrength().setEmissiveStrength(name==="tail"?1.65:1.25));
+    }
+    if(name==="paint"||name==="glass")m.setExtension("KHR_materials_clearcoat",clearcoat.createClearcoat().setClearcoatFactor(name==="paint"?.79:.93).setClearcoatRoughnessFactor(name==="paint"?.17:.095));
     materials[name]=m;
   }
-  material("paint",spec.paint,.42,.30);
+  material("paint",spec.paint,.52,.26);
   material("highlight",new Color(spec.paint).multiplyScalar(1.2),.32,.29);
   material("trim","#20202c",.24,.44);
-  material("rubber","#201f27",0,.98);
-  material("alloy","#b2b1bd",.67,.37);
-  material("glass","#3a425e",.46,.30);
+  material("rubber","#1c2021",0,.96);
+  material("brushed","#787e7b",.70,.39);
+  material("alloy","#c3bab0",.74,.29);
+  material("glass","#303f4c",.50,.19);
   material("darkglass","#282638",.48,.28);
   material("tail","#ff263c",.15,.34,.52);
   material("head","#fff4d5",.05,.3,.5);
@@ -79,10 +86,12 @@ for (const [id,spec] of Object.entries(models)) {
   function wheel(index,x,z,r,width) {
     const group=doc.createNode(`wheel-${index}`).setTranslation([x,r,z]);scene.addChild(group);
     const disk=(name,radius,depth,mat,px=0)=>{
-      const g=new CylinderGeometry(radius,radius,depth,20,1);g.rotateZ(Math.PI/2);
+      const g=new CylinderGeometry(radius,radius,depth,24,1);g.rotateZ(Math.PI/2);
       return part(name,g,mat,[px,0,0],group);
     };
-    disk("tyre",r,width,"rubber");
+    disk("tyre",r,width*.83,"rubber");
+    disk("sidewall",r*.91,width,"rubber");
+    disk("brake rotor",r*.51,width+.005,"brushed");
     disk("rim",r*.67,width+.013,"trim");
     for (const side of [-1,1]) {
       disk("hub",r*.22,.026,"alloy",side*(width/2+.018));
@@ -102,6 +111,10 @@ for (const [id,spec] of Object.entries(models)) {
     section("fairing",[[-a*.71,w*.18,.54,.78],[-a*.33,w*.29,.42,.89],[a*.28,w*.39,.48,.94],[a*.63,w*.30,.55,.83]],"paint");
     box("seat",w*.47,.12,l*.35,0,.89,-a*.26,"trim");
     box("bar",w,.045,.07,0,h-.12,a*.34,"trim");
+    box("instrument cowl",w*.42,.10,.12,0,h-.08,a*.46,"darkglass");
+    box("radiator",w*.33,.24,.094,0,.44,a*.44,"brushed");
+    const tank=new SphereGeometry(1,16,9);tank.scale(w*.33,.17,l*.19);
+    part("tank",tank,"highlight",[0,.77,a*.13]);
     box("fork-left",.045,.63,.055,-.13,.57,a*.69,"alloy");
     box("fork-right",.045,.63,.055,.13,.57,a*.69,"alloy");
     box("headlamp",.26,.10,.07,0,.88,a*.62,"head");
@@ -143,6 +156,13 @@ for (const [id,spec] of Object.entries(models)) {
     }
     const tailY=bus?.84:deck*.77, frontY=bus?.75:deck*.66;
     box("front air inlet",w*.54,.12,.04,0,sill+.16,a*.991,"trim");
+    for(let j=0;j<3;j++)box("grille slat",w*.48,.017,.026,0,sill+.122+j*.038,a*1.003,"brushed");
+    box("bumper protection",w*.69,.078,.10,0,sill+.077,-a*.977,"trim");
+    box("rear light bar",w*.67,.025,.048,0,deck*.79,-a*.995,"tail");
+    if(!auto&& !bus)for(const side of [-1,1]){
+      box("reverse lamp",w*.077,.041,.044,side*w*.18,deck*.69,-a*.988,"head");
+      box("exhaust tip",w*.069,.078,.103,side*w*.28,sill+.069,-a*.996,"brushed");
+    }
     box("rear registration",w*.24,.12,.036,0,tailY-.15,-a-.01,"plate");
     for(const side of [-1,1]) {
       box("headlamp",w*.21,bus?.21:.085,.072,side*b*.60,frontY,a*.99,"head");
@@ -169,10 +189,17 @@ function sound(name,seconds,fn) {
   return writeFile(`public/audio/${name}.wav`,data);
 }
 const sine=(t,hz)=>Math.sin(t*Math.PI*2*hz);
+const engineProfiles={ sports:[48,2,.48],motorcycle:[57,1,.62],suv:[39,2,.40],sedan:[44,2,.31],scooter:[32,1,.56],rickshaw:[27,1,.55],bus:[29,3,.60] };
 await Promise.all([
-  sound("engine",1,(t,n)=>sine(t,48)*.38+sine(t,96)*.15+sine(t,144)*.06+sine(t,192)*.03+n*.024),
+  ...Object.entries(engineProfiles).map(([id,[f,order,edge]])=>sound(`engine-${id}`,1,(t,n)=>{
+    const pulsing=.61+.28*sine(t,f)+.11*sine(t,2*f);
+    return pulsing*(sine(t,f*order)*.35+sine(t,f*(order+1))*.13+sine(t,f*(order+3))*.082*edge)+n*.032*edge;
+  })),
+  sound("tyre",2,(t,n)=>n*(.14+.12*sine(t,9))+.082*sine(t,540)+.026*sine(t,774)),
+  sound("shift",.24,(t,n)=>Math.exp(-19*t)*(n*.28+sine(t,110)*.32)),
+  sound("monsoon",2,(t,n)=>n*(.30+sine(t,5)*.06)+sine(t,25)*.06+sine(t,41)*.018),
   sound("horn",.66,(t)=>Math.min(t*45,1)*Math.min((.66-t)*15,1)*(sine(t,391)*.38+sine(t,493)*.29+sine(t,782)*.06)),
   sound("ambience",3,(t,n)=>(n*.055+sine(t,43)*.026+sine(t,71)*.016)*(.74+sine(t,1)*.14)+Math.max(0,sine(t,1))*sine(t,1490)*.01),
   sound("rain",3,(t,n)=>n*(.24+sine(t,7)*.035)+sine(t,38)*.023),
 ]);
-console.log("Wrote seven Meshopt-compressed vehicles and four original audio loops/effects.");
+console.log("Wrote seven Meshopt-compressed vehicles and original audio loops/effects.");

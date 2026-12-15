@@ -1,15 +1,17 @@
-import { readFile, writeFile, mkdir, rename, rm } from "node:fs/promises";
+import { readFile, writeFile, mkdir, rename, rm, stat } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 import { VectorTile } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
 import { PMTiles, zxyToTileId } from "pmtiles";
 import polygonClipping from "polygon-clipping";
+import { resolve } from "node:path";
+import { resolveRegion } from "./city-regions.mjs";
 
-const prototype = process.argv.includes("--prototype");
+const plan=resolveRegion(process.argv.slice(2));
+const {bbox,prototype}=plan;
 const origin = [72.815, 21.190];
 const scale = [103823.1, 110722.6];
 const size = 256;
-const bbox = prototype ? [72.802, 21.179, 72.834, 21.204] : [72.774, 21.153, 72.869, 21.232];
 const revision = process.env.OPENFREEMAP_REVISION || "20261214_190122_pt";
 const om = `https://tiles.openfreemap.org/planet/${revision}`;
 const overtureRelease = process.env.OVERTURE_RELEASE || "2026-11-18.0";
@@ -18,7 +20,8 @@ const useOverture = !process.argv.includes("--osm-only");
 const gloBfpFile=process.env.GLOBFP_GEOJSON||(process.argv.includes("--globfp")?".gis/globfp-surat.geojson":undefined);
 const overture = new PMTiles(overtureURL);
 const cache = ".gis";
-const dir = "public/data.next";
+const output=resolve(plan.output);
+const dir=`${output}.next-${process.pid}`;
 const precision = n => Math.round(n * 10) / 10;
 const world = ([lon,lat]) => [precision((lon-origin[0])*scale[0]), precision((origin[1]-lat)*scale[1])];
 const bounds = [...world([bbox[0],bbox[3]]), ...world([bbox[2],bbox[1]])];
@@ -250,8 +253,17 @@ async function inBatches(items,fn) {
   return result;
 }
 
+if(plan.dryRun){
+  console.log(JSON.stringify({...plan,openFreeMapTiles:[11,12,13,14].reduce((sum,z)=>sum+tiles(z).length,0),overtureTiles:useOverture?tiles(14).length:0},null,2));
+  process.exit(0);
+}
+const destination=await stat(output).catch(error=>{if(error.code==="ENOENT")return null;throw error;});
+if(destination){
+  if(!destination.isDirectory())throw Error("Output must be a city data directory");
+  const previous=JSON.parse(await readFile(`${output}/city.json`,"utf8"));
+  if(!Array.isArray(previous.chunks)||!Array.isArray(previous.origin))throw Error("Existing output is not a generated city extract");
+}
 await mkdir(cache,{recursive:true});
-await rm(dir,{recursive:true,force:true});
 await mkdir(`${dir}/chunks`,{recursive:true});
 const mapTiles=await inBatches([11,12,13,14].flatMap(z=>tiles(z)),async([z,x,y])=>[z,x,y,await getOsm(z,x,y)]);
 console.log(`Downloaded ${mapTiles.length} OpenStreetMap-derived vector tiles`);
@@ -295,7 +307,7 @@ if(gloBfpFile) {
     if(match){entry[0]=precision(Math.min(140,match.height));entry[3]=3;}
   }
 }
-const spawnNear=world([72.8101,21.1883]);
+const spawnNear=world(plan.spawn);
 const safe=roads.filter(r=>r[7]>=2 && !r[5] && !r[6] && Math.hypot(r[2]-r[0],r[3]-r[1])>12);
 safe.sort((a,b)=>Math.hypot((a[0]+a[2])/2-spawnNear[0],(a[1]+a[3])/2-spawnNear[1])-Math.hypot((b[0]+b[2])/2-spawnNear[0],(b[1]+b[3])/2-spawnNear[1]));
 if(!safe.length)throw Error("No suitable Surat spawn road");
@@ -305,9 +317,16 @@ const spawn=[precision((r[0]+r[2])/2+Math.cos(yaw)*r[4]*0.23),precision((r[1]+r[
 const priorities=/castle|dutch garden|gopi talav|aquarium|nehru|gandhi|lake|railway station|bridge|museum|temple|garden|park|library|chowk|tapi/i;
 const landmarks=[...placeByName.values()].filter(p=>priorities.test(p.name)||["suburb","neighbourhood","town","city"].includes(p.category)).sort((a,b)=>Number(priorities.test(b.name))-Number(priorities.test(a.name))).slice(0,160);
 const stats={buildings:footprints.length,roads:roads.length,elevated:roads.filter(r=>r[5]||r[6]).length,mappedHeights:footprints.filter(f=>f.entry[3]===1).length,overtureHeights:footprints.filter(f=>f.entry[3]===2).length,gloBfpHeights:footprints.filter(f=>f.entry[3]===3).length};
-const manifest={origin,scale,chunkSize:size,bounds,bbox,chunks:[...chunks.keys()].sort(),spawn,landmarks,stats,revision,overtureRelease:useOverture?overtureRelease:null,prototype};
+const manifest={origin,scale,chunkSize:size,bounds,bbox,chunks:[...chunks.keys()].sort(),spawn,landmarks,stats,revision,overtureRelease:useOverture?overtureRelease:null,prototype,region:plan.region};
 await inBatches([...chunks],([k,data])=>writeFile(`${dir}/chunks/${k}.json`,JSON.stringify(data)));
 await Promise.all([writeFile(`${dir}/city.json`,JSON.stringify(manifest)),writeFile(`${dir}/roads.json`,JSON.stringify(roads)),writeFile(`${dir}/surat.pmtiles`,archive(mapTiles))]);
-await rm("public/data",{recursive:true,force:true});
-await rename(dir,"public/data");
+const backup=`${output}.previous-${process.pid}`;
+if(destination)await rename(output,backup);
+try{
+  await rename(dir,output);
+}catch(error){
+  if(destination)await rename(backup,output);
+  throw error;
+}
+if(destination)await rm(backup,{recursive:true,force:true});
 console.log(JSON.stringify({bounds,spawn,chunks:chunks.size,...stats},null,2));

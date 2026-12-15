@@ -1,18 +1,23 @@
-import { announce, cycleCamera, toggleOverlay, useGame } from "./store";
+import { announce, cycleCamera, setPhoto, toggleOverlay, useGame } from "./store";
 
 export const keys = new Set<string>();
-export const look = { x:0, y:0, interact:false, horn:0 };
+export const look = { x:0, y:0, interact:false, horn:0, shift:0 };
 export const pressed = (...codes: string[]) => codes.some(code=>keys.has(code));
 
 const movement = new Set(["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space","ShiftLeft","ShiftRight","KeyQ"]);
 export function act(code: string) {
   const state=useGame.getState();
-  if (code==="Escape") { toggleOverlay(state.overlay ?? "pause"); return; }
+  if (code==="Escape") { if(state.photo)setPhoto(false);else toggleOverlay(state.overlay ?? "pause"); return; }
+  if (code==="KeyP"&&(!state.overlay||state.photo)){setPhoto(!state.photo);return;}
+  if (state.photo)return;
+  if (code==="KeyG"&&!state.paused){toggleOverlay("services");return;}
   if (code==="KeyM") { toggleOverlay("map"); return; }
   if (state.paused) return;
   if (code==="KeyE") look.interact=true;
   if (code==="KeyC") cycleCamera();
   if (code==="KeyH" && state.mode==="drive") look.horn++;
+  if (code==="Period")look.shift+=1;
+  if (code==="Comma")look.shift-=1;
   if (code==="KeyL") useGame.setState({headlights:!state.headlights});
   if (code==="KeyZ") useGame.setState({indicator:state.indicator===-1?0:-1});
   if (code==="KeyX") useGame.setState({indicator:state.indicator===1?0:1});
@@ -21,6 +26,7 @@ export function act(code: string) {
 }
 export function toggleDrone() {
   const state=useGame.getState();
+  if(state.interior){announce("Step outside to launch the drone");return;}
   useGame.setState({mode:state.mode==="drone"?"walk":"drone",camera:"Chase"});
   if(state.mode!=="drone")announce("Drone airborne");
 }

@@ -60,6 +60,7 @@ test("load real PMTiles, route from search, and start and stop mission activity"
   await dialog.getByRole("button",{name:/Surat Castle.*Historic Site/i}).first().click();
   await expect(dialog.locator(".destination-card")).toContainText(/km by road/i);
   await expect(dialog.locator(".map-pin")).toBeVisible();
+  await expect.poll(async()=>Promise.all(page.workers().map(worker=>worker.evaluate(()=>self.name).catch(()=>"")))).toContain("Surat routing");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(page.locator(".route-hud")).toContainText("Surat Castle");
@@ -143,4 +144,126 @@ test("finish a landmark hunt by flying to Dutch Garden and keep the discovery af
   await expect(page.getByText("Free roam",{exact:true})).toBeVisible();
   await page.getByRole("button",{name:"Progress",exact:true}).click();
   await expect(page.locator(".summary-row").filter({hasText:"Landmarks discovered"})).toContainText("1");
+});
+
+test("Gujarati and Hindi settings survive reload and photo mode downloads a PNG",async({page})=>{
+  const faults:string[]=[];
+  page.on("pageerror",e=>faults.push(e.message));
+  page.on("console",message=>{if(message.type()==="error"&&message.text().includes("Shader Error"))faults.push(message.text());});
+  await boot(page);
+  await page.getByRole("button",{name:"Settings",exact:true}).click();
+  await page.getByRole("button",{name:"ગુજરાતી",exact:true}).click();
+  await expect(page.locator("html")).toHaveAttribute("lang","gu");
+  await expect(page.getByRole("dialog",{name:"સેટિંગ્સ"})).toBeVisible();
+  await page.getByRole("button",{name:"हिन्दी",exact:true}).click();
+  await expect(page.locator("html")).toHaveAttribute("lang","hi");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("lang","hi");
+  await page.getByRole("button",{name:"सेटिंग्स",exact:true}).click();
+  await page.getByRole("button",{name:"English",exact:true}).click();
+  await page.getByRole("button",{name:"High",exact:true}).click();
+  await page.getByRole("button",{name:"Close dialog"}).click();
+  await page.keyboard.press("p");
+  const [,download]=await Promise.all([page.getByRole("button",{name:"Save photo"}).click(),page.waitForEvent("download")]);
+  expect(download.suggestedFilename()).toMatch(/^surat-photo-\d+\.png$/);
+  const file=await download.path();
+  const {readFile}=await import("node:fs/promises");
+  expect((await readFile(file!)).subarray(1,4).toString()).toBe("PNG");
+  await page.getByRole("button",{name:"Leave photo mode"}).click();
+  await expect(page.getByText("Free roam",{exact:true})).toBeVisible();
+  expect(faults).toEqual([]);
+});
+
+test("fuel service charges credits and restores the correct vehicle at the station",async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem("surat-garage-v2",JSON.stringify({balance:250,fleet:{sports:{fuel:55,condition:88}}})));
+  await boot(page);
+  await expect(page.locator(".vehicle-status button")).toContainText(/55%|56%/);
+  await page.keyboard.down("w");
+  await page.waitForTimeout(1850);
+  await page.keyboard.up("w");
+  await brake(page);
+  await page.getByRole("button",{name:"Open services"}).click();
+  const service=page.getByRole("dialog",{name:"Services"});
+  const station=service.locator(".service-row").filter({hasText:"Nanpura Fuel Stop"});
+  await station.getByRole("button",{name:/Fuel · \d+/}).click({timeout:6000});
+  await expect(service.getByText("Fuel purchased",{exact:true})).toBeVisible();
+  await expect(service.locator(".service-status")).toContainText("100%");
+  await expect(service.locator(".service-status")).toContainText("213");
+});
+
+test("walk into Nanpura Motor Works, move in the room and return outside",async({page})=>{
+  const faults:string[]=[];
+  page.on("pageerror",e=>faults.push(e.message));
+  await boot(page);
+  await page.keyboard.press("e");
+  await expect(page.getByText("ON FOOT",{exact:true})).toBeVisible();
+  await page.keyboard.down("Shift");
+  await page.keyboard.down("a");
+  await page.keyboard.down("s");
+  await page.waitForTimeout(2500);
+  await page.keyboard.up("a");
+  await page.waitForTimeout(1660);
+  await page.keyboard.up("s");
+  await page.keyboard.up("Shift");
+  await page.keyboard.press("e");
+  await expect(page.locator(".place-hud h2")).toContainText("Nanpura Motor Works");
+  await page.keyboard.down("w");
+  await page.waitForTimeout(380);
+  await page.keyboard.up("w");
+  await page.keyboard.press("e");
+  await expect(page.locator(".place-hud h2")).not.toContainText("Nanpura Motor Works");
+  expect(faults).toEqual([]);
+});
+
+test("optional weather applies a requested monsoon snapshot and standard gamepad throttle moves the car",async({page})=>{
+  await page.addInitScript(()=>{
+    const buttons=Array.from({length:17},()=>({pressed:false,value:0,touched:false}));
+    Object.defineProperty(navigator,"getGamepads",{value:()=>[{connected:true,mapping:"standard",axes:[0,0,0,0],buttons}]});
+  });
+  let requested=0;
+  await page.route("https://api.open-meteo.com/v1/forecast**",async route=>{
+    requested++;
+    await route.fulfill({json:{current:{time:"2026-12-15T18:45",rain:8,precipitation:8,weather_code:63}}});
+  });
+  await boot(page);
+  expect(requested).toEqual(0);
+  await expect(page.getByLabel("Gamepad connected")).toBeVisible();
+  await page.getByRole("button",{name:"Settings",exact:true}).click();
+  const dialog=page.getByRole("dialog",{name:"Settings"});
+  await dialog.getByRole("button",{name:"Copy current conditions"}).click();
+  await expect(dialog.getByRole("button",{name:"Monsoon",exact:true})).toHaveAttribute("aria-pressed","true");
+  expect(requested).toEqual(1);
+  await dialog.getByRole("button",{name:"Close dialog"}).click();
+  await page.evaluate(()=>{
+    const pad=navigator.getGamepads()[0]!;
+    Object.assign(pad.buttons[7],{pressed:true,value:1});
+  });
+  await expect.poll(async()=>Number(await page.getByLabel("Speed in kilometres per hour").textContent())).toBeGreaterThan(12);
+  await page.evaluate(()=>{
+    const pad=navigator.getGamepads()[0]!;
+    Object.assign(pad.buttons[7],{pressed:false,value:0});
+  });
+});
+
+test("all seven vehicle assets load and move under their own power",async({page})=>{
+  const faults:string[]=[];
+  const requested=new Set<string>();
+  page.on("pageerror",e=>faults.push(e.message));
+  page.on("response",r=>{
+    if(r.ok()&&r.url().includes("/models/"))requested.add(new URL(r.url()).pathname);
+  });
+  await boot(page);
+  for(const [name,id] of [
+    ["Pulse GT","sports"],["Apex 900","motorcycle"],["Terra X","suv"],["Metro S","sedan"],
+    ["Tempo","scooter"],["Surat Auto","rickshaw"],["Tapi Transit","bus"],
+  ]){
+    const card=page.getByRole("button",{name:new RegExp(`^Select ${name},`)});
+    await card.click();
+    await expect(card).toHaveAttribute("aria-pressed","true");
+    await page.keyboard.press("r");
+    await accelerate(page);
+    await brake(page);
+    await expect.poll(()=>requested.has(`/models/${id}.glb`)).toBe(true);
+  }
+  expect(faults).toEqual([]);
 });

@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import type { Landmark, Point } from "./geo";
+import type { Transmission } from "./drive";
+import {freshGarage,freshVehicle,type GarageSave,type ServiceSite} from "./services";
 
 export const vehicles = [
   { id: "sports", name: "Pulse GT", type: "Sports car", accent: "#b99afa", max: 220, power: 10.8, steer: 1.62, width: 1.90, length: 4.48, height: 1.24, wheel: .36 },
@@ -14,7 +16,7 @@ export type Vehicle = typeof vehicles[number];
 export type VehicleId = Vehicle["id"];
 export type Mode = "drive" | "walk" | "drone";
 export type CameraMode = "Chase" | "Cockpit" | "Cinematic";
-export type Weather = "Clear" | "Rain" | "Fog";
+export type Weather = "Clear" | "Rain" | "Fog" | "Monsoon";
 export const presets = {
   Low: { radius: 1, dpr: 0.8, shadows: 0, traffic: 7, people: 3, camera: 370 },
   Medium: { radius: 2, dpr: 1.15, shadows: 1024, traffic: 14, people: 8, camera: 580 },
@@ -28,20 +30,25 @@ export type Progress = { completed: number; discovered: string[] };
 
 type Game = {
   vehicle: VehicleId; mode: Mode; fleetVersion: number; resetVersion: number; camera: CameraMode;
-  paused: boolean; overlay: "map" | "settings" | "pause" | null; ready: boolean; quality: Quality;
+  paused: boolean; overlay: "map" | "settings" | "pause" | "services" | "menu" | null; ready: boolean; quality: Quality;
   weather: Weather; hour: number; timeRunning: boolean; headlights: boolean; indicator: -1 | 0 | 1;
+  cinematicFx: boolean; transmission:Transmission; shiftEvent:number; slip:number; driveLoad:number; braking:boolean; condition:number; fuel:number;
   audio: boolean; volume: number; speed: number; rpm: number; gear: string; point: Point; yaw: number; altitude: number;
   mission: ActiveMission | null; progress: Progress; destination: Landmark | null; route: Point[];
-  notice: string;
+  notice: string; garage:GarageSave; interior:ServiceSite|null; nearService:ServiceSite|null;
+  photo:boolean; captureVersion:number; focusDepth:number; padConnected:boolean; locale:"en"|"gu"|"hi";
+  weatherOrigin:"simulation"|"open-meteo"; weatherObserved:string|null;
 };
 
 export const useGame = create<Game>(() => ({
   vehicle: "sports", mode: "drive", fleetVersion: 0, resetVersion: 0, camera: "Chase",
   paused: false, overlay: null, ready: false, quality: "Medium",
   weather: "Clear", hour: 17.35, timeRunning: true, headlights: false, indicator: 0,
+  cinematicFx: true, transmission:"Automatic",shiftEvent:0,slip:0,driveLoad:0,braking:false,condition:100,fuel:100,
   audio: true, volume: .58, speed: 0, rpm: 0, gear: "N", point: [0,0], yaw: 0, altitude: 0,
   mission: null, progress: { completed: 0, discovered: [] }, destination: null, route: [],
-  notice: "",
+  notice: "", garage:freshGarage(),interior:null,nearService:null,photo:false,captureVersion:0,focusDepth:0,padConnected:false,locale:"en",
+  weatherOrigin:"simulation",weatherObserved:null,
 }));
 
 let noticeTimer: ReturnType<typeof setTimeout>;
@@ -53,11 +60,17 @@ export function announce(notice: string) {
 export function chooseVehicle(vehicle: VehicleId) {
   const current=useGame.getState();
   if(current.vehicle===vehicle && current.mode==="drive")return;
-  useGame.setState({vehicle,mode:"drive",fleetVersion:current.fleetVersion+1, camera:"Chase"});
+  const {garage,fuel,condition}=current;
+  const fleet={...garage.fleet,[current.vehicle]:{fuel,condition}};
+  const next=fleet[vehicle]??freshVehicle();
+  useGame.setState({vehicle,mode:"drive",interior:null,garage:{...garage,fleet},...next,fleetVersion:current.fleetVersion+1,camera:"Chase"});
 }
 export function toggleOverlay(overlay: Game["overlay"]) {
   const next = useGame.getState().overlay === overlay ? null : overlay;
   useGame.setState({overlay:next,paused:Boolean(next)});
+}
+export function setPhoto(photo:boolean){
+  useGame.setState({photo,overlay:null,paused:photo});
 }
 export function cycleCamera() {
   const {camera}=useGame.getState();

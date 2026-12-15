@@ -3,9 +3,11 @@
 import { Howl, Howler } from "howler";
 import { useEffect } from "react";
 import { look } from "./input";
-import { createMission, distance, loadNetwork } from "./navigation";
+import { routeTo } from "./routing-client";
+import { createMission, distance } from "./navigation";
 import { announce, chooseVehicle, useGame, type MissionKind, type Progress } from "./store";
 import type { Landmark } from "./geo";
+import { freshVehicle, readGarage, rewards } from "./services";
 
 let routeRequest=0;
 export const missionName:Record<MissionKind,string>={
@@ -20,9 +22,8 @@ export async function setDestination(destination:Landmark|null, quiet=false) {
   useGame.setState({destination,route:[]});
   if(!destination)return;
   try {
-    const graph=await loadNetwork();
+    const route=await routeTo(useGame.getState().point,destination.point);
     if(request!==routeRequest)return;
-    const route=graph.route(useGame.getState().point,destination.point);
     useGame.setState({route:route??[]});
     if(!route)announce("No connected road route. Destination marked on the map.");
   }catch{
@@ -45,6 +46,7 @@ export function cancelMission(){
 }
 const progressKey="surat-progress-v1";
 const prefsKey="surat-settings-v1";
+const garageKey="surat-garage-v2";
 function readStorage<T>(key:string):Partial<T>|undefined{
   try{return JSON.parse(localStorage.getItem(key)||"null")??undefined;}catch{return undefined;}
 }
@@ -57,21 +59,37 @@ export function useSession(places:Landmark[]){
     if(stored&&Number.isInteger(stored.completed)&&Array.isArray(stored.discovered)){
       useGame.setState({progress:{completed:Math.max(0,stored.completed??0),discovered:stored.discovered.filter(x=>typeof x==="string")}});
     }
-    const prefs=readStorage<Pick<ReturnType<typeof useGame.getState>,"audio"|"volume"|"quality">>(prefsKey);
+    const garage=readGarage(readStorage(garageKey));
+    const current=useGame.getState();
+    useGame.setState({garage,...(garage.fleet[current.vehicle]??freshVehicle())});
+    const prefs=readStorage<Pick<ReturnType<typeof useGame.getState>,"audio"|"volume"|"quality"|"locale"|"cinematicFx"|"transmission">>(prefsKey);
     if(prefs){
       const valid=["Low","Medium","High","Ultra"];
       useGame.setState({
         ...(typeof prefs.audio==="boolean"?{audio:prefs.audio}:{}),
         ...(typeof prefs.volume==="number"?{volume:Math.max(0,Math.min(1,prefs.volume))}:{}),
         ...(prefs.quality&&valid.includes(prefs.quality)?{quality:prefs.quality}:{}),
+        ...(prefs.locale==="gu"||prefs.locale==="hi"?{locale:prefs.locale}:{}),
+        ...(typeof prefs.cinematicFx==="boolean"?{cinematicFx:prefs.cinematicFx}:{}),
+        ...(prefs.transmission==="Manual"?{transmission:"Manual" as const}:{}),
       });
     }else if(matchMedia("(pointer: coarse)").matches)useGame.setState({quality:"Low"});
-    return useGame.subscribe((state,last)=>{
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const flush=()=>{
+      if(timer!==undefined){clearTimeout(timer);timer=undefined;}
+      const {garage,vehicle,fuel,condition}=useGame.getState();
+      writeStorage(garageKey,{...garage,fleet:{...garage.fleet,[vehicle]:{fuel,condition}}});
+    };
+    window.addEventListener("pagehide",flush);
+    const unsubscribe=useGame.subscribe((state,last)=>{
       if(state.progress!==last.progress)writeStorage(progressKey,state.progress);
-      if(state.quality!==last.quality||state.audio!==last.audio||state.volume!==last.volume) {
-        writeStorage(prefsKey,{audio:state.audio,volume:state.volume,quality:state.quality});
+      if(state.quality!==last.quality||state.audio!==last.audio||state.volume!==last.volume||state.locale!==last.locale||state.cinematicFx!==last.cinematicFx||state.transmission!==last.transmission) {
+        writeStorage(prefsKey,{audio:state.audio,volume:state.volume,quality:state.quality,locale:state.locale,cinematicFx:state.cinematicFx,transmission:state.transmission});
       }
+      if(state.garage!==last.garage||state.condition!==last.condition)flush();
+      if(state.fuel!==last.fuel&&timer===undefined)timer=setTimeout(flush,1600);
     });
+    return()=>{unsubscribe();window.removeEventListener("pagehide",flush);if(timer!==undefined)flush();};
   },[]);
 
   useEffect(()=>{
@@ -101,8 +119,9 @@ export function useSession(places:Landmark[]){
           && (mode!=="drone"||mission.kind==="landmark"&&altitude<50);
         if(accepted){
           if(mission.step+1===mission.stops.length){
-            const latest=useGame.getState().progress;
-            useGame.setState({progress:{...latest,completed:latest.completed+1}});
+            const latest=useGame.getState();
+            useGame.setState({progress:{...latest.progress,completed:latest.progress.completed+1},
+              garage:{...latest.garage,balance:latest.garage.balance+rewards[mission.kind]}});
             cancelMission();announce(`${missionName[mission.kind]} completed`);return;
           }
           const step=mission.step+1;
@@ -124,37 +143,51 @@ export function useSession(places:Landmark[]){
 const assetRoot=(process.env.NEXT_PUBLIC_ASSET_URL||"").replace(/\/$/,"");
 export function useGameAudio(){
   useEffect(()=>{
-    let sounds: Record<"engine"|"ambience"|"rain"|"horn", Howl>|undefined, previousHorn=look.horn;
-    const unlock=()=>{
-      if(sounds)return;
-      const create=(id:string,loop:boolean)=>new Howl({src:[`${assetRoot}/audio/${id}.wav`],loop,volume:0});
-      sounds={engine:create("engine",true),ambience:create("ambience",true),rain:create("rain",true),horn:create("horn",false)};
+    const sounds=new Map<string,Howl>();
+    const create=(name:string,loop:boolean)=>{
+      const existing=sounds.get(name);
+      if(existing)return existing;
+      const sound=new Howl({src:[`${assetRoot}/audio/${name}.wav`],loop,volume:0});
+      sounds.set(name,sound);
+      return sound;
     };
+    let unlocked=false, previousHorn=look.horn, previousShift=useGame.getState().shiftEvent;
+    let engineName="";
+    const unlock=()=>{unlocked=true;};
     window.addEventListener("pointerdown",unlock);
     window.addEventListener("keydown",unlock);
     const tick=setInterval(()=>{
-      if(!sounds)return;
+      if(!unlocked)return;
       const game=useGame.getState();
-      const active=game.audio&&game.ready&&!game.paused;
+      const active=game.audio&&game.ready&&!game.paused,driving=active&&game.mode==="drive";
       Howler.volume(game.volume);
-      for(const [name,level] of [
-        ["engine",active&&game.mode==="drive"?.20+game.rpm*.30:0],
-        ["ambience",active?.36:0],
-        ["rain",active&&game.weather==="Rain"?.38:0],
-      ] as const){
-        const s=sounds[name];
-        s.volume(level);
-        if(level>0&&!s.playing())s.play();
-        if(level===0&&s.playing())s.pause();
+      const nextEngine=`engine-${game.vehicle}`;
+      if(nextEngine!==engineName){
+        sounds.get(engineName)?.unload();sounds.delete(engineName);
+        engineName=nextEngine;
       }
-      sounds.engine.rate(.70+game.rpm*1.22);
-      if(previousHorn!==look.horn&&active){sounds.horn.volume(.44);sounds.horn.play();}
-      previousHorn=look.horn;
-    },140);
+      const mix=(name:string,target:number,rate=1)=>{
+        const loop=target>.008?create(name,true):sounds.get(name);
+        if(!loop)return;
+        loop.rate(rate);
+        if(target>.008&&!loop.playing())loop.play();
+        const level=active?loop.volume()+(target-loop.volume())*.48:0;
+        loop.volume(level);
+        if(target<=.008&&level<=.012&&loop.playing())loop.pause();
+      };
+      mix(engineName,driving&&game.fuel>0?.10+game.rpm*.21+game.driveLoad*.32:0,.61+game.rpm*1.72);
+      mix("ambience",active?.32:0);
+      mix("rain",active&&game.weather==="Rain"?.39:0);
+      mix("monsoon",active&&game.weather==="Monsoon"?.62:0);
+      mix("tyre",driving?.48*game.slip:0,.87+game.speed*.003);
+      if(previousHorn!==look.horn&&driving){const horn=create("horn",false);horn.volume(.44);horn.play();}
+      if(previousShift!==game.shiftEvent&&driving&&game.speed>9){const shift=create("shift",false);shift.volume(.23);shift.play();}
+      previousHorn=look.horn;previousShift=game.shiftEvent;
+    },52);
     return()=>{
       clearInterval(tick);
       window.removeEventListener("pointerdown",unlock);window.removeEventListener("keydown",unlock);
-      if(sounds)for(const sound of Object.values(sounds))sound.unload();
+      for(const sound of sounds.values())sound.unload();
     };
   },[]);
 }

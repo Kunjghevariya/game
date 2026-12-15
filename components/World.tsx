@@ -6,12 +6,12 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import * as T from "three";
 import { type ChunkLoader } from "@/game/chunks";
 import { chunkAt, insidePolygon, projectOnRoad, type Chunk, type City, type Point, type Road } from "@/game/geo";
+import { speedBreaker } from "@/game/road-detail";
 import { announce, presets, useGame } from "@/game/store";
+import { hdrEnvironments, randomFor as rng, streetArt } from "./WorldArt";
+import { LandmarkScenery } from "./Landmarks";
+import { ServiceScenery } from "./ServiceScenery";
 
-function rng(seed: number) {
-  let n=seed|0;
-  return ()=>{n=(Math.imul(n,1664525)+1013904223)|0;return (n>>>0)/4294967296;};
-}
 type Vertex = [number,number,number];
 class Batch {
   positions:number[]=[]; colors:number[]=[]; uvs:number[]=[];
@@ -19,8 +19,14 @@ class Batch {
     this.positions.push(...p);this.colors.push(c.r,c.g,c.b);this.uvs.push(...uv);
   }
   triangle(a:Vertex,b:Vertex,c:Vertex,tint:T.Color) { this.vertex(a,tint);this.vertex(b,tint);this.vertex(c,tint); }
-  quad(a:Vertex,b:Vertex,c:Vertex,d:Vertex,tint:T.Color,uv:Point[]=[[0,0],[1,0],[1,1],[0,1]]) {
-    for(const i of [0,1,2,0,2,3])this.vertex([a,b,c,d][i],tint,uv[i]);
+  quad(a:Vertex,b:Vertex,c:Vertex,d:Vertex,tint:T.Color,uv?:Point[]) {
+    for(const i of [0,1,2,0,2,3])this.vertex([a,b,c,d][i],tint,uv?.[i]);
+  }
+  box(x:number,y:number,z:number,width:number,height:number,depth:number,yaw:number,tint:T.Color) {
+    const c=Math.cos(yaw),s=Math.sin(yaw);
+    const points:Vertex[]=[[-1,-1,-1],[1,-1,-1],[1,-1,1],[-1,-1,1],[-1,1,-1],[1,1,-1],[1,1,1],[-1,1,1]]
+      .map(([a,b,d]):Vertex=>[x+(a*width*c+d*depth*s)*.5,y+b*height*.5,z+(d*depth*c-a*width*s)*.5]);
+    for(const [a,b,c,d] of [[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7],[4,5,6,7],[3,2,1,0]])this.quad(points[a],points[b],points[c],points[d],tint);
   }
   polygon(rings:Point[][],height:number,tint:T.Color) {
     const contours=rings.map(r=>r.slice(0,-1).map(([x,z])=>new T.Vector2(x,z)));
@@ -39,9 +45,9 @@ class Batch {
   }
 }
 const color=(hex:string)=>new T.Color(hex);
-const asphalt=["#45414a","#38343f","#353440","#383945","#383945","#32343f"].map(color);
+const asphalt=["#5e5b59","#575653","#555657","#515555","#515456","#4d5155"].map(color);
 const concrete=color("#92817d"), curb=color("#655962"), stripe=color("#d9cfc0"), ochre=color("#e1bd76");
-const parkTint=color("#66734a"), waterTint=color("#333f56"), white=color("#ffffff");
+const parkTint=color("#62714f"), waterTint=color("#333f56"), white=color("#ffffff");
 const palette=["#998582","#c9b3a1","#dbbca1","#9e8b84","#b58e81","#a9aaa5","#ccb5b1","#ce9f83","#8695a1","#b3a19c","#e4c8ad","#c8a991"].map(color);
 
 function ribbon(batch:Batch, r:Road, width:number, offset:number, level:number, tint:T.Color,t0=0,t1=1) {
@@ -57,30 +63,9 @@ function endCap(batch:Batch,r:Road,half:number,y:number,tint:T.Color) {
     batch.triangle(center,[center[0]+Math.cos(b)*half,center[1],center[2]+Math.sin(b)*half],[center[0]+Math.cos(a)*half,center[1],center[2]+Math.sin(a)*half],tint);
   }
 }
-function facadeTexture() {
-  const canvas=document.createElement("canvas");canvas.width=64;canvas.height=64;
-  const ctx=canvas.getContext("2d")!;
-  const base=ctx.createLinearGradient(0,0,64,62);
-  base.addColorStop(0,"#fff7ec");base.addColorStop(1,"#b4abae");
-  ctx.fillStyle=base;ctx.fillRect(0,0,64,64);
-  ctx.fillStyle="#aaa0a3";ctx.fillRect(0,1,64,3);ctx.fillRect(2,0,4,64);
-  ctx.fillStyle="#77747d";ctx.fillRect(11,13,43,36);
-  ctx.fillStyle="#34374a";ctx.fillRect(14,14,37,33);
-  const glass=ctx.createLinearGradient(16,14,49,46);
-  glass.addColorStop(0,"#7e8496");glass.addColorStop(.49,"#5b5c73");glass.addColorStop(1,"#29283a");
-  ctx.fillStyle=glass;ctx.fillRect(16,16,33,28);
-  ctx.fillStyle="#a6a1a2";ctx.fillRect(32,15,2,30);ctx.fillRect(14,34,37,2);
-  ctx.fillStyle="#e4dacd";ctx.fillRect(9,48,46,3);
-  ctx.fillStyle="#b4a7a0";ctx.fillRect(5,57,54,2);
-  const texture=new T.CanvasTexture(canvas);
-  texture.colorSpace=T.SRGBColorSpace;
-  texture.wrapS=texture.wrapT=T.RepeatWrapping;
-  texture.anisotropy=4;
-  return texture;
-}
 const dummy = new T.Object3D();
 type Instance = {p:Vertex;s:Vertex;r?:number;c?:string};
-function Instances({items,kind,castShadow=false}: {items:Instance[];kind:"tree"|"trunk"|"lamp"|"bulb"|"roof"|"rail";castShadow?:boolean}) {
+function Instances({items,kind,castShadow=false,leaves}: {items:Instance[];kind:"tree"|"trunk"|"lamp"|"bulb"|"roof"|"rail";castShadow?:boolean;leaves?:T.Texture}) {
   const ref=useRef<T.InstancedMesh>(null);
   useEffect(()=>{
     const target=ref.current;
@@ -97,28 +82,40 @@ function Instances({items,kind,castShadow=false}: {items:Instance[];kind:"tree"|
   },[items]);
   if(!items.length)return null;
   return <instancedMesh ref={ref} args={[undefined,undefined,items.length]} castShadow={castShadow} receiveShadow>
-    {kind==="tree"?<icosahedronGeometry args={[1,1]}/>:kind==="trunk"||kind==="lamp"?<cylinderGeometry args={[.62,1,1,6]}/>:<boxGeometry args={[1,1,1]}/>}
-    {kind==="bulb"?<primitive object={bulbMaterial} attach="material"/>:<meshStandardMaterial roughness={.87} color={kind==="trunk"?"#514247":kind==="lamp"?"#242039":kind==="roof"?"#b1a197":kind==="rail"?"#978c91":"#ffffff"}/>}
+    {kind==="tree"?<icosahedronGeometry args={[1,2]}/>:kind==="roof"?<cylinderGeometry args={[.49,.51,1,10]}/>:kind==="trunk"||kind==="lamp"?<cylinderGeometry args={[.62,1,1,6]}/>:<boxGeometry args={[1,1,1]}/>}
+    {kind==="bulb"?<primitive object={bulbMaterial} attach="material"/>:<meshStandardMaterial map={leaves??null} roughness={.88} color={kind==="trunk"?"#514247":kind==="lamp"?"#242039":kind==="roof"?"#736766":kind==="rail"?"#978c91":"#ffffff"}/>}
   </instancedMesh>;
 }
-const roadMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.87,side:T.DoubleSide});
 const flatMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.95,side:T.DoubleSide});
 const markMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.90,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1});
 const bulbMaterial=new T.MeshStandardMaterial({color:"#d2b19a",emissive:"#ffbc75",emissiveIntensity:.3,roughness:.48});
-const routeMaterial=new T.MeshBasicMaterial({color:"#c190ff",transparent:true,opacity:.59,depthWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4});
+const routeMaterial=new T.MeshBasicMaterial({color:"#8edbb9",transparent:true,opacity:.59,depthWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4});
 const waterMaterial=new T.ShaderMaterial({
   side:T.DoubleSide,
-  uniforms:{time:{value:0}, day:{value:1}},
-  vertexShader:`varying vec2 p; varying float distV; void main(){p=position.xz; vec4 v=modelViewMatrix*vec4(position,1.0);distV=length(v.xyz);gl_Position=projectionMatrix*v;}`,
-  fragmentShader:`varying vec2 p;varying float distV;uniform float time;uniform float day;
-  void main(){float wave=sin(p.x*.21+p.y*.34+time*1.3)*.45+sin(p.x*.63-p.y*.23-time*.71)*.25+sin(p.x*.12+p.y*.40+time*.82)*.3;
-  float gleam=pow(max(0.,wave),4.0); vec3 col=mix(vec3(.026,.041,.082),vec3(.10,.26,.33),day);
-  col+=gleam*vec3(.26,.17,.15)*day; col=mix(col,vec3(.43,.35,.43),clamp(distV/1600.,0.,.45));gl_FragColor=vec4(col,1.); #include <colorspace_fragment>
-  }`.replace(" #include","\n#include"),
+  uniforms:{time:{value:0}, day:{value:1},sun:{value:new T.Vector3(.5,.24,-.75)},golden:{value:0}, rain:{value:0}},
+  vertexShader:`varying vec3 world; varying float distV; void main(){world=(modelMatrix*vec4(position,1.)).xyz;vec4 v=modelViewMatrix*vec4(position,1.);distV=length(v.xyz);gl_Position=projectionMatrix*v;}`,
+  fragmentShader:`varying vec3 world; varying float distV; uniform float time,day,golden,rain;uniform vec3 sun;
+    void main(){
+      vec2 p=world.xz;
+      float a=p.x*.19+p.y*.26+time*1.54,b=-p.x*.42+p.y*.31-time*.83,c=p.x*.71+p.y*.47+time*1.2;
+      vec3 normal=normalize(vec3(cos(a)*.17+sin(b)*.08,1.,sin(c)*.085+cos(b)*.11)*(vec3(1.+rain,1.,1.+rain)));
+      vec3 eye=normalize(cameraPosition-world);
+      float fresnel=.035+.73*pow(1.-max(0.,dot(eye,normal)),3.);
+      vec3 reflection=reflect(-eye,normal);
+      vec3 sky=mix(vec3(.07,.14,.25),mix(vec3(.22,.46,.64),vec3(.78,.32,.16),golden),day);
+      sky=mix(sky,sky*vec3(.42,.62,.81),clamp(reflection.y,0.,1.));
+      vec3 base=mix(vec3(.017,.039,.066),vec3(.048,.26,.251),day);
+      float sunSpark=pow(max(0.,dot(reflection,sun)),65.)*day*(1.-rain*.86);
+      vec3 col=mix(base,sky,fresnel)+sunSpark*vec3(1.85,.81,.42);
+      col=mix(col,mix(vec3(.02,.035,.065),vec3(.36,.43,.47),day),clamp(distV/1800.,0.,.45));
+      gl_FragColor=vec4(col,1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
 });
 
 function buildChunk(data:Chunk,near:boolean) {
-  const street=new Batch(), trims=new Batch(), marks=new Batch(), walls=new Batch(), caps=new Batch(), water=new Batch(), grass=new Batch();
+  const street=new Batch(), trims=new Batch(), marks=new Batch(), walls=new Batch(), caps=new Batch(), water=new Batch(), grass=new Batch(), details=new Batch(), signs=new Batch();
   const foliage:Instance[]=[], trunks:Instance[]=[], lamps:Instance[]=[],bulbs:Instance[]=[],towers:Instance[]=[],rails:Instance[]=[];
   const buildingBoxes=data.b.map(b=>{
     const ring=b[2][0], xs=ring.map(p=>p[0]), zs=ring.map(p=>p[1]);
@@ -129,9 +126,9 @@ function buildChunk(data:Chunk,near:boolean) {
     const id=`${Math.round(x/8)}_${Math.round(z/8)}`;
     if(treeSpots.has(id)||buildingBoxes.some(([x0,z0,x1,z1])=>x>=x0&&x<=x1&&z>=z0&&z<=z1)||data.w.some(w=>insidePolygon(x,z,w)))return;
     treeSpots.add(id);
-    const h=(small?2.2:3.7)+random()*3.7, crown=h*.40;
+    const h=(small?2.2:3.7)+random()*3.7, crown=h*(random()>.53?.36:.43);
     trunks.push({p:[x,h*.39,z],s:[.14,h*.78,.14]});
-    const tints=["#536540","#758350","#475d43","#788552","#596e4a"];
+    const tints=["#586f40","#759354","#4c6746","#8d9c52","#647959"];
     foliage.push({p:[x,h*.85,z],s:[crown,crown*1.1,crown],r:random()*6.28,c:tints[Math.floor(random()*tints.length)]});
     if(near){
       foliage.push({p:[x+.78,h*.80,z-.58],s:[crown*.73,crown*.74,crown*.72],r:random()*6.28,c:tints[2]});
@@ -163,6 +160,13 @@ function buildChunk(data:Chunk,near:boolean) {
         if(bridge&&near)rails.push({p:[(x+x1)/2+(z1-z)/length*side*(w/2+sidewalk),(y+y1)/2+.72,(z+z1)/2-(x1-x)/length*side*(w/2+sidewalk)],s:[.12,.09,length],r:Math.atan2(x1-x,z1-z)});
       }
     }
+    const humps=speedBreaker(r);
+    for(const ramp of humps)ribbon(details,ramp,ramp[4],0,0,curb);
+    if(near&&humps.length)for(let i=0;i<6;i++)ribbon(marks,humps[1],.24,(i-2.5)*w*.13,.006,ochre);
+    if(near&&rank>=4&&w>11&&!r[8]){
+      ribbon(trims,r,.62,0,.10,concrete);
+      if(length>8)ribbon(marks,r,.095,.42,.111,ochre);
+    }
     if(rank>=2&&near){
       const repeat=10;
       const count=Math.floor(length/repeat);
@@ -172,19 +176,49 @@ function buildChunk(data:Chunk,near:boolean) {
         const sign=random()<.5?-1:1, xx=(x+x1)/2+(z1-z)/length*(w*.5+1.65)*sign, zz=(z+z1)/2-(x1-x)/length*(w*.5+1.65)*sign;
         const py=(y+y1)/2;
         lamps.push({p:[xx,py+2.85,zz],s:[.09,5.7,.09]});
+        details.box(xx-(z1-z)/length*.23*sign,py+5.67,zz+(x1-x)/length*.23*sign,.12,.10,.69,Math.atan2(z1-z,x1-x),curb);
+        if(!bridge&&rank>=3&&random()>.76) {
+          const a=Math.atan2(x1-x,z1-z);
+          details.box(xx,py+.55,zz,.50,.16,1.51,a,color("#6e5750"));
+          for(const off of [-.53,.53])details.box(xx+Math.sin(a)*off,py+.27,zz+Math.cos(a)*off,.12,.54,.11,a,curb);
+        }
         bulbs.push({p:[xx-(z1-z)/length*.39*sign,py+5.65,zz+(x1-x)/length*.39*sign],s:[.76,.12,.24],r:Math.atan2(z1-z,x1-x)});
         if(!bridge&&random()>.14)tree(xx+(z1-z)/length*2.6*sign,zz-(x1-x)/length*2.6*sign,random);
       }
     }
   }
   for(const [height,seed,rings] of data.b){
-    const lift=Math.max(2.8,height), tint=palette[seed%palette.length];
+    const lift=Math.max(2.8,height), tint=palette[seed%palette.length], style=seed%6;
     caps.polygon(rings,lift,color(seed%3===0?"#84818a":"#b5a6a2"));
     for(const ring of rings)for(let i=1;i<ring.length;i++){
       const [x,z]=ring[i-1],[x1,z1]=ring[i],span=Math.hypot(x-x1,z-z1);
       if(span<.15)continue;
       const shift=(seed%7)*.127;
-      walls.quad([x,0,z],[x1,0,z1],[x1,lift,z1],[x,lift,z],tint,[[shift,0],[shift+span/2.8,0],[shift+span/2.8,lift/3.15],[shift,lift/3.15]]);
+      const retail=near&&ring===rings[0]&&span>6&&seed%4<=1;
+      const band=retail?Math.min(3.6,lift*.60):0;
+      const wall=(low:number,high:number,tile:number,tone:T.Color)=>{
+        const base=tile*1024+shift;
+        walls.quad([x,low,z],[x1,low,z1],[x1,high,z1],[x,high,z],tone,[[base,0],[base+span/(tile>=6?4.7:2.7),0],[base+span/(tile>=6?4.7:2.7),(high-low)/(tile>=6?band:3.15)],[base,(high-low)/(tile>=6?band:3.15)]]);
+      };
+      wall(band,lift,style,tint);
+      if(retail){
+        wall(0,band,6+seed%2,color("#e2c8a9"));
+        const ux=(x1-x)/span,uz=(z1-z)/span,yaw=Math.atan2(-uz,ux);
+        const outward=new T.Vector2(-uz,ux);
+        const midX=(x+x1)*.5,midZ=(z+z1)*.5;
+        if(insidePolygon(midX+outward.x*.35,midZ+outward.y*.35,rings))outward.negate();
+        const signX=midX+outward.x*.11,signZ=midZ+outward.y*.11;
+        details.box(midX+outward.x*.38,band*.56,midZ+outward.y*.38,Math.min(6.1,span-.25),.14,.94,yaw,color(seed%2?"#ba785c":"#4d7774"));
+        const w=Math.min(span*.76,4.7),id=seed%4,left:Vertex=[signX-ux*w*.5,band*.68,signZ-uz*w*.5],right:Vertex=[signX+ux*w*.5,band*.68,signZ+uz*w*.5];
+        signs.quad(left,right,[right[0],band*.92,right[2]],[left[0],band*.92,left[2]],white,[[id*.25,0],[(id+1)*.25,0],[(id+1)*.25,1],[id*.25,1]]);
+        if(lift>7&&style!==1){
+          const bx=midX+outward.x*.33,bz=midZ+outward.y*.33;
+          for(let y=band+2.74;y<Math.min(lift-.6,band+12);y+=3.15){
+            details.box(bx,y,bz,Math.min(span*.73,5.3),.14,.78,yaw,concrete);
+            details.box(bx+outward.x*.40,y+.38,bz+outward.y*.40,Math.min(span*.73,5.3),.12,.05,yaw,curb);
+          }
+        }
+      }
       if(near && span>3)caps.quad([x,lift,z],[x1,lift,z1],[x1,lift+.32,z1],[x,lift+.32,z],concrete);
     }
     if(near&&height>7&&seed%3===0){
@@ -206,32 +240,37 @@ function buildChunk(data:Chunk,near:boolean) {
       if(insidePolygon(x,z,p))tree(x,z,random,true);
     }
   }
-  return {street:street.geo(),trims:trims.geo(),marks:marks.geo(),walls:walls.geo(),caps:caps.geo(),water:water.geo(),grass:grass.geo(),foliage,trunks,lamps,bulbs,towers,rails};
+  return {street:street.geo(),trims:trims.geo(),marks:marks.geo(),walls:walls.geo(),caps:caps.geo(),water:water.geo(),grass:grass.geo(),details:details.geo(),signs:signs.geo(),foliage,trunks,lamps,bulbs,towers,rails};
 }
 
-const Sector=memo(function Sector({data,detail,collision,facade,shadows}: {data:Chunk;detail:boolean;collision:boolean;facade:T.Material;shadows:boolean}) {
+const Sector=memo(function Sector({data,detail,collision,art,shadows}: {data:Chunk;detail:boolean;collision:boolean;art:ReturnType<typeof streetArt>;shadows:boolean}) {
   const mesh=useMemo(()=>buildChunk(data,detail),[data,detail]);
   useEffect(()=>()=>{for(const value of Object.values(mesh))if(value instanceof T.BufferGeometry)value.dispose();},[mesh]);
   const raised=useMemo(()=>{
     const b=new Batch();
-    for(const r of data.r)if((r[5]>.03||r[6]>.03) && r[7]>=0) ribbon(b,r,r[4]+(r[7]>=2?3:1.6),0,.02,white);
+    for(const r of data.r){
+      if((r[5]>.03||r[6]>.03)&&r[7]>=0)ribbon(b,r,r[4]+(r[7]>=2?3:1.6),0,.02,white);
+      for(const ramp of speedBreaker(r))ribbon(b,ramp,ramp[4],0,0,white);
+    }
     return b.geo();
   },[data]);
   useEffect(()=>()=>raised.dispose(),[raised]);
   return <>
     <mesh geometry={mesh.grass} material={flatMat} receiveShadow/>
     <mesh geometry={mesh.water} material={waterMaterial}/>
-    <mesh geometry={mesh.street} material={roadMat} receiveShadow/>
-    <mesh geometry={mesh.trims} material={flatMat} receiveShadow/>
+    <mesh geometry={mesh.street} material={art.road} receiveShadow/>
+    <mesh geometry={mesh.trims} material={art.concrete} receiveShadow/>
     <mesh geometry={mesh.marks} material={markMat}/>
-    <mesh geometry={mesh.walls} material={detail?facade:flatMat} castShadow={shadows&&detail} receiveShadow={detail}/>
+    <mesh geometry={mesh.walls} material={detail?art.facade:flatMat} castShadow={shadows&&detail} receiveShadow={detail}/>
     <mesh geometry={mesh.caps} material={flatMat} castShadow={shadows&&detail} receiveShadow/>
+    {detail&&mesh.details.attributes.position.count>0&&<mesh geometry={mesh.details} material={flatMat} receiveShadow/>}
+    {detail&&mesh.signs.attributes.position.count>0&&<mesh geometry={mesh.signs} material={art.signs}/>}
     {collision&&<RigidBody type="fixed" colliders={false}>
       {mesh.walls.attributes.position.count>0&&<MeshCollider type="trimesh"><mesh geometry={mesh.walls} visible={false}/></MeshCollider>}
       {mesh.caps.attributes.position.count>0&&<MeshCollider type="trimesh"><mesh geometry={mesh.caps} visible={false}/></MeshCollider>}
       {raised.attributes.position.count>0&&<MeshCollider type="trimesh"><mesh geometry={raised} visible={false}/></MeshCollider>}
     </RigidBody>}
-    <Instances items={mesh.foliage} kind="tree" castShadow={shadows}/>
+    <Instances items={mesh.foliage} kind="tree" castShadow={shadows} leaves={art.leaves}/>
     <Instances items={mesh.trunks} kind="trunk"/>
     <Instances items={mesh.lamps} kind="lamp"/>
     <Instances items={mesh.bulbs} kind="bulb"/>
@@ -245,8 +284,7 @@ export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader
   const route=useGame(s=>s.route);
   const [cell,setCell]=useState(()=>chunkAt(city.spawn[0],city.spawn[1],city.chunkSize));
   const [sectors,setSectors]=useState<[string,Chunk][]>([]);
-  const [texture]=useState(facadeTexture);
-  const material=useMemo(()=>new T.MeshStandardMaterial({vertexColors:true,map:texture,roughness:.86,side:T.DoubleSide}),[texture]);
+  const [art]=useState(streetArt);
   const ground=useMemo(()=>{
     const canvas=document.createElement("canvas");canvas.width=128;canvas.height=128;
     const ctx=canvas.getContext("2d")!,rand=rng(83),pixels=ctx.createImageData(128,128);
@@ -255,9 +293,12 @@ export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader
     const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(650,650);t.colorSpace=T.SRGBColorSpace;
     return t;
   },[]);
-  useEffect(()=>()=>{material.dispose();texture.dispose();ground.dispose();},[material,texture,ground]);
-  useFrame(()=>{
-    const {point}=useGame.getState();
+  useEffect(()=>()=>{art.dispose();ground.dispose();},[art,ground]);
+  useFrame((_,dt)=>{
+    const {point,hour,weather}=useGame.getState();
+    const level=weather==="Monsoon"?.98:weather==="Rain"?.68:0;
+    art.wet.value=T.MathUtils.damp(art.wet.value,level,2.9,dt);
+    art.night.value=1-T.MathUtils.smoothstep(Math.sin((hour-6)*Math.PI/12),-.18,.16);
     const next=chunkAt(point[0],point[1],city.chunkSize);
     if(next!==cell)setCell(next);
   });
@@ -275,8 +316,8 @@ export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader
         const load=(keys:string[])=>Promise.all(keys.map(async id=>[id,await loader.load(id)] as [string,Chunk]));
         const initial=await load(start);
         if(!active)return;
-        setSectors(initial);
-        useGame.setState({ready:true});
+        const wanted=new Set(ids);
+        setSectors(previous=>[...new Map([...previous.filter(([id])=>wanted.has(id)),...initial])]);
         const remaining=await load(ids.slice(start.length));
         if(active)setSectors([...initial,...remaining]);
       }catch(error){if(active)announce(error instanceof Error?error.message:"A city sector failed to load");}
@@ -284,7 +325,10 @@ export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader
     void stream();
     return ()=>{active=false;};
   },[center,loader,preset.radius]);
-  useEffect(()=>{onSectors(sectors.map(([,chunk])=>chunk));},[sectors,onSectors]);
+  useEffect(()=>{
+    onSectors(sectors.map(([,chunk])=>chunk));
+    if(sectors.length&&!useGame.getState().ready)useGame.setState({ready:true});
+  },[sectors,onSectors]);
   const navGeometry=useMemo(()=>{
     const markings=new Batch();
     for(let i=2;i<route.length-1;i++){
@@ -306,6 +350,8 @@ export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader
   return <>
     <mesh geometry={navGeometry} material={routeMaterial}/>
     <StreetLightPool sectors={sectors}/>
+    <LandmarkScenery city={city}/>
+    <ServiceScenery city={city}/>
     <RigidBody type="fixed" colliders="cuboid"><mesh position={[0,-.32,0]} receiveShadow>
       <boxGeometry args={[22000,.36,22000]}/><meshStandardMaterial map={ground} roughness={.96}/>
     </mesh></RigidBody>
@@ -313,7 +359,7 @@ export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader
       const [x,z]=id.split("_").map(Number);
       const [a,b]=cell.split("_").map(Number);
       const cells=Math.max(Math.abs(a-x),Math.abs(b-z));
-      return <Sector key={id} data={data} detail={cells<=1 || quality==="Ultra"} collision={cells<=1} facade={material} shadows={preset.shadows>0&&cells<=1}/>;
+      return <Sector key={id} data={data} detail={cells<=1 || quality==="Ultra"} collision={cells<=1} art={art} shadows={preset.shadows>0&&cells<=1}/>;
     })}
   </>;
 }
@@ -345,76 +391,103 @@ function StreetLightPool({sectors}: {sectors:[string,Chunk][]}) {
 
 const skyVertex=`varying vec3 v; void main(){v=position; vec4 clip=projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position=clip.xyww;}`;
 const skyFragment=`
-  varying vec3 v; uniform float day;uniform float golden;uniform vec3 sun;uniform float rain;
-  float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-  float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
-  void main(){
-    vec3 p=normalize(v); float e=max(0.,p.y);float g=pow(max(0.,dot(p,normalize(sun))),9.);
-    vec3 top=mix(vec3(.017,.013,.057),mix(vec3(.102,.089,.345),vec3(.14,.28,.56),1.-golden),day);
-    vec3 low=mix(vec3(.09,.044,.12),mix(vec3(.91,.376,.295),vec3(.45,.54,.72),1.-golden),day);
-    top=mix(top,vec3(.12,.14,.21),rain*.7);low=mix(low,vec3(.39,.39,.47),rain*.75);
-    vec3 col=mix(low,top,smoothstep(.001,.66,e)); col+=g*vec3(.50,.18,.08)*golden*(1.-rain);
-    vec2 uv=p.xz/(max(.13,p.y)+.36);float n=noise(uv*9.)*.61+noise(uv*22.)*.27+noise(uv*53.)*.12;
-    float cloud=smoothstep(.52,.74,n)*smoothstep(.018,.11,p.y);
-    col=mix(col,mix(vec3(.047,.026,.087),mix(vec3(.92,.525,.47),vec3(.63,.70,.80),1.-golden),day),cloud*.62);
-    float d=dot(p,normalize(sun));col+=smoothstep(.99955,.99985,d)*vec3(2.9,1.38,.64)*day*(1.-rain);
-    gl_FragColor=vec4(col,1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }`;
+ varying vec3 v;uniform float day,golden,rain,time;uniform vec3 sun;
+ float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+ float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
+ void main(){
+   vec3 p=normalize(v); float elevation=max(0.,p.y);
+   float aim=max(0.,dot(p,normalize(sun)));
+   vec3 top=mix(vec3(.004,.014,.045),mix(vec3(.085,.215,.46),vec3(.094,.116,.27),golden),day);
+   vec3 low=mix(vec3(.022,.047,.083),mix(vec3(.37,.64,.84),vec3(.84,.385,.19),golden),day);
+   top=mix(top,vec3(.055,.088,.134),rain*.71);low=mix(low,vec3(.26,.35,.43),rain*.78);
+   vec3 col=mix(low,top,smoothstep(.004,.64,elevation));
+   col+=pow(aim,16.)*vec3(.96,.39,.10)*golden*day*(1.-rain);
+   vec2 uv=p.xz/(.22+max(.015,p.y)) + vec2(time*.003,-time*.0014);
+   float n=noise(uv*5.)*.56+noise(uv*13.)*.24+noise(uv*31.)*.13+noise(uv*70.)*.07;
+   float cloud=smoothstep(.51-rain*.15,.75-rain*.16,n)*smoothstep(.015,.15,p.y);
+   vec3 lit=mix(vec3(.75,.86,.88),vec3(.91,.52,.31),golden);
+   col=mix(col,mix(vec3(.047,.076,.12),mix(lit,vec3(.30,.36,.42),rain),day),cloud*.69);
+   col+=smoothstep(.99964,.99988,aim)*vec3(4.4,2.10,.87)*day*(1.-rain);
+   float moon=dot(p,normalize(vec3(.53,.36,-.77)));
+   col+= (1.-day)*(1.-rain)*vec3(.75,.85,1.)*(smoothstep(.99978,.999975,moon)*.98+pow(max(0.,moon),145.)*.10);
+   vec2 cell=(vec2(atan(p.x,p.z),p.y)*392.);
+   float stars=step(.995,hash(floor(cell)))*smoothstep(.26,.48,1.-length(fract(cell)-.5));
+   col+=vec3(.37,.53,.85)*stars*(1.-day)*(1.-rain)*smoothstep(.09,.42,p.y);
+   gl_FragColor=vec4(col,1.);
+   #include <tonemapping_fragment>
+   #include <colorspace_fragment>
+ }`;
 export function Atmosphere(){
   const {scene,camera,gl}=useThree();
   const quality=useGame(s=>s.quality);
   const sun=useRef<T.DirectionalLight>(null), hemi=useRef<T.HemisphereLight>(null), sky=useRef<T.Mesh>(null);
+  const skyMaterial=useRef<T.ShaderMaterial>(null);
+  const environments=useMemo(hdrEnvironments,[]);
+  const sunDirection=useMemo(()=>new T.Vector3(),[]);
+  const weatherBlend=useRef(0);
   const fog=useMemo(()=>new T.Fog("#c4969f",60,590),[]);
   const rainRef=useRef<T.LineSegments>(null);
-  const uniforms=useMemo(()=>({day:{value:1},golden:{value:1},sun:{value:new T.Vector3(.8,.16,-.47)},rain:{value:0}}),[]);
+  const uniforms=useMemo(()=>({day:{value:1},golden:{value:1},sun:{value:new T.Vector3(.8,.16,-.47)},rain:{value:0},time:{value:0}}),[]);
   const storm=useMemo(()=>{
-    const random=rng(71), a=new Float32Array(460*6);
+    const random=rng(71), a=new Float32Array(1060*6);
     for(let i=0;i<a.length;i+=6){
-      const x=(random()-.5)*105,y=random()*65,z=(random()-.5)*105;
-      a.set([x,y,z,x-.09,y-.93,z+.03],i);
+      const x=(random()-.5)*105,y=random()*50,z=(random()-.5)*105;
+      a.set([x,y,z,x-.24,y-1.05,z+.12],i);
     }
     const g=new T.BufferGeometry();g.setAttribute("position",new T.BufferAttribute(a,3));
     return g;
   },[]);
-  useEffect(()=>{scene.fog=fog;return()=>{scene.fog=null;storm.dispose();};},[scene,fog,storm]);
+  useEffect(()=>{scene.fog=fog;return()=>{scene.fog=null;scene.environment=null;storm.dispose();for(const map of environments)map.dispose();};},[scene,fog,storm,environments]);
   useFrame(({clock},delta)=>{
     const {hour,weather,point,paused}=useGame.getState();
     const altitude=Math.sin(((hour-6)/12)*Math.PI);
-    const day=T.MathUtils.smoothstep(altitude,-.14,.31),golden=1-Math.min(1,Math.abs(altitude-.09)*2.5);
-    const rain=weather==="Rain", haze=weather==="Fog";
-    const qualityConf=presets[quality];
-    camera.far=qualityConf.camera+50;camera.updateProjectionMatrix();
-    uniforms.day.value=day;uniforms.golden.value=golden;uniforms.rain.value=rain?1:haze?.72:0;
-    uniforms.sun.value.set(.64,Math.max(.055,altitude*.78),-.76).normalize();
-    sky.current?.position.copy(camera.position);
-    fog.near=haze?25:rain?55:58;
-    fog.far=haze?175:rain?qualityConf.camera*.76:qualityConf.camera;
-    fog.color.set(day>.25?(haze?"#9a8d9c":rain?"#817a93":"#c18f9e"):"#1c1936");
-    gl.toneMappingExposure=1.13;
-    if(sun.current){
-      sun.current.position.set(point[0]+105,Math.max(34,altitude*175),point[1]-130);
-      sun.current.target.position.set(point[0],0,point[1]);sun.current.target.updateMatrixWorld();
-      sun.current.intensity=rain?1.38*day+.05:3.05*day+.10;
-      sun.current.color.set(golden>.47?"#ffbea1":"#fff1df");
+    const day=T.MathUtils.smoothstep(altitude,-.19,.26);
+    const golden=Math.max(0,1-Math.abs(altitude-.11)*2.4)*(day>.07?1:0);
+    const monsoon=weather==="Monsoon", rain=weather==="Rain"||monsoon, haze=weather==="Fog";
+    const qualityConf=presets[quality],far=qualityConf.camera+50;
+    if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}
+    weatherBlend.current=T.MathUtils.damp(weatherBlend.current,monsoon?.97:rain?.63:haze?.53:0,2.9,delta);
+    const blend=weatherBlend.current;
+    sunDirection.set(hour<12?-.76:.64,Math.max(.04,altitude*.84),-.77).normalize();
+    if(skyMaterial.current){
+      const u=skyMaterial.current.uniforms;
+      u.day.value=day;u.golden.value=golden;u.rain.value=blend;u.sun.value.copy(sunDirection);
+      if(!paused)u.time.value+=delta;
     }
-    if(hemi.current)hemi.current.intensity=.78+day*.81;
-    waterMaterial.uniforms.day.value=day;
-    if(!paused)waterMaterial.uniforms.time.value+=delta;
+    sky.current?.position.copy(camera.position);
+    fog.near=haze?23:monsoon?31:rain?48:64;
+    fog.far=haze?182:monsoon?212:rain?qualityConf.camera*.76:qualityConf.camera;
+    fog.color.set(day>.19?(haze?"#99a9af":rain?"#677f94":golden>.49?"#b79b98":"#a3bec0"):"#132738");
+    gl.toneMappingExposure=day>.18?1.02:.92;
+    scene.environment=environments[blend>.51?3:day<.18?2:golden>.48?1:0];
+    scene.environmentIntensity=day<.18?.55:blend>.50?.79:.83;
+    if(sun.current){
+      sun.current.position.set(point[0]+sunDirection.x*180,Math.max(30,sunDirection.y*180),point[1]+sunDirection.z*180);
+      sun.current.target.position.set(point[0],0,point[1]);sun.current.target.updateMatrixWorld();
+      sun.current.intensity=(2.55-blend*1.48)*day+.046;
+      sun.current.color.set(day<.19?"#b9cef9":golden>.48?"#ffc39c":"#fff7e8");
+      sun.current.castShadow=qualityConf.shadows>0&&day>.15;
+    }
+    if(hemi.current)hemi.current.intensity=.42+day*.88;
+    const water=waterMaterial.uniforms;
+    water.day.value=day;water.golden.value=golden;water.rain.value=blend;water.sun.value.copy(sunDirection);
+    if(!paused)water.time.value+=delta;
     if(rainRef.current){
       rainRef.current.visible=rain;
-      if(rain){rainRef.current.position.set(camera.position.x,Math.floor(camera.position.y/20)*20+(paused?0:-(clock.elapsedTime*22)%17),camera.position.z);}
+      storm.setDrawRange(0,(monsoon?(quality==="Low"?415:1060):quality==="Low"?220:550)*2);
+      if(rain){
+        rainRef.current.position.set(camera.position.x,Math.floor(camera.position.y/20)*20-(paused?0:(clock.elapsedTime*(monsoon?33:23))%18),camera.position.z);
+      }
     }
   });
   const shadow=presets[quality].shadows;
   return <>
     <mesh ref={sky} frustumCulled={false} renderOrder={-10}>
       <sphereGeometry args={[1050,36,18]}/>
-      <shaderMaterial vertexShader={skyVertex} fragmentShader={skyFragment} uniforms={uniforms} side={T.BackSide} depthWrite={false} depthTest={false}/>
+      <shaderMaterial ref={skyMaterial} vertexShader={skyVertex} fragmentShader={skyFragment} uniforms={uniforms} side={T.BackSide} depthWrite={false} depthTest={false}/>
     </mesh>
-    <ambientLight intensity={.39}/>
-    <hemisphereLight ref={hemi} color="#c6cfff" groundColor="#8d6074"/>
+    <ambientLight intensity={.21} color="#b8d1ef"/>
+    <hemisphereLight ref={hemi} color="#c3dbec" groundColor="#927766"/>
     <directionalLight ref={sun} intensity={3} color="#ffc0a4" castShadow={shadow>0}
       shadow-mapSize-width={shadow||512} shadow-mapSize-height={shadow||512} shadow-camera-left={-75} shadow-camera-right={75}
       shadow-camera-top={75} shadow-camera-bottom={-75} shadow-camera-near={1} shadow-camera-far={360}

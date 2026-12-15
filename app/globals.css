@@ -240,3 +240,89 @@ input[type=range]{width:115px;accent-color:#b98eeb}
 @media(prefers-reduced-motion:reduce){
   *{scroll-behavior:auto!important;transition:none!important}
 }
+
+/* Cinematic palette shared by the console, road instruments and map overlays. */
+:root{
+  --background:#0e1516;--panel:#151e20;--panel-bright:#1b2729;--line:#354548;--line-soft:#2a383a;
+  --text:#f2ede2;--muted:#aab8b3;--purple:#e1b47e;--purple-deep:#322b23;--signal:#9cdbc5;
+  --ui:"Inter Variable","Noto Sans Gujarati","Noto Sans Devanagari",sans-serif;
+  --display:"Barlow Condensed","Noto Sans Gujarati","Noto Sans Devanagari",sans-serif;
+}
+html{scrollbar-color:#496461 var(--background)}
+body{background:radial-gradient(ellipse 1000px 500px at 65% -8%,#243737 0%,transparent 79%),var(--background)}
+.topbar{border-bottom-color:#334143;background:#11191aea}
+.brand-icon{background:linear-gradient(145deg,#493a28,#252924);border-color:#786345;color:#f3cc98;box-shadow:0 0 17px #ecad5f1c}
+.brand span,.eyebrow{color:#daba97}.topbar nav{background:#101819;border-color:#3c4948}
+.topbar nav button{color:#b9c6be}.topbar nav button:hover,.topbar nav .active{background:#293632;color:#f4e5cb}
+.icon-button{background:#1e2b2c;color:#d7ddd3;border-color:#42514d}
+.icon-button:hover,.icon-button.tool-active{color:#fff4dd;background:#374740;border-color:#a48962}
+.intro h1{color:#f6f0e4}.intro h1 em{color:#ebbb87}
+.coords,.sim-tag{background:#162123;border-color:#3d4b48;color:#c6d3cd}.coords svg{color:var(--signal)}.coords span{color:#779084}
+.panel,.controls-bar{background:var(--panel);border-color:#41504d}.controls-bar{color:var(--signal)}.controls-bar .text-button{color:#e0b47f}
+.game-panel{background:linear-gradient(154deg,#466667,#172e32 62%,#152223);border-color:#60716b}
+.scene-vignette{background:linear-gradient(178deg,#091a1fac,transparent 29%),linear-gradient(0deg,#091416dd,transparent 40%)}
+.place-hud{color:#fff4df;text-shadow:0 3px 16px #0c181e}.place-meta,.place-meta svg{color:#eadfcb}
+.place-meta abbr{margin-left:4px;text-decoration:none;border:1px solid #81785f;padding:1px 4px;border-radius:3px;color:#ecd29e}
+.mode-tag{background:#122525e5;border-color:#9cb7a183;color:#e5eddc}.viewport-tools .icon-button{background:#102022c9;border-color:#b3c5b76e;color:#f0efdf}
+.viewport-tools .icon-button:hover,.viewport-tools .tool-active{background:#31483fe8;border-color:#d1b283}
+.notice,.camera-toast,.interior-prompt{background:#142527ed;border:1px solid #6e8b81;color:#f2e9d9;box-shadow:0 6px 22px #08151673}
+.route-hud{background:#152929ec;border-color:#a0c1a876;color:var(--signal)}.route-hud small{color:#bfd0c8}.route-hud strong{color:#f4f1e7}
+.route-maneuver{display:block;font-size:10px;font-weight:680;color:#a0dbc1;margin-top:4px}
+.mini-wrap,.mini-caption,.mini-expand,.north{background:#152526ec;border-color:#67867a;color:#e1f2df}
+.mini-caption svg{color:var(--signal)}.map-player,.map-pin{background:#b2ecd2;filter:none;border-color:#eff5e9}.map-landmark{background:#253d36;color:#aee4cc;border-color:#84a89a}
+.speed-arc{background:conic-gradient(#eac08a 0deg var(--fill),#d6ecdf69 var(--fill) 270deg,transparent 270deg)}
+.speed-ticks{background:repeating-conic-gradient(#f2efde8a 0deg 2deg,transparent 2deg 13deg)}
+.speedometer{right:24px;bottom:36px;filter:drop-shadow(0 3px 9px #08171a)}
+.speed-read>span,.gear-tray{color:#e5dfcd}.gear{background:#384338e8;border-color:#829484;color:#f0e3cb}
+.instrument-lights{color:#b7c9b5;left:40px;right:40px}
+.instrument-lights span{height:4px;background:linear-gradient(90deg,#eab477 var(--rpm),#e2ead741 var(--rpm))}
+.instrument-on,.pad-connected{color:var(--signal)}
+.vehicle-status{position:absolute;inset:auto 15px -25px;color:#eee7d4;display:flex;justify-content:center;gap:4px;white-space:nowrap}
+.vehicle-status button,.vehicle-status span{display:flex;align-items:center;justify-content:center;gap:4px;border:1px solid #82988d75;border-radius:4px;background:#162723d9;padding:3px 4px;font-size:9px;color:#e0ecd9}
+.vehicle-status .warning{color:#ffb190}
+.section-icon,.mission-icon{background:#293833;border-color:#4f6659;color:#dcc397}
+.garage-head p,.count,.tab{color:#a5b9b1}.count,.garage-tabs{border-color:#3e514c;background:#182624}
+.tab.active{color:#f3d3a8}.tab.active::after{background:#e3b986}
+.garage-list{scrollbar-color:#48625b transparent}
+.vehicle-card{background:#1b2727;border-color:#43534e}.vehicle-card:hover,.vehicle-card.selected{background:#293931;border-color:#c4aa7e}
+.vehicle-card.selected::before{background:#ebc28c}.vehicle-art{background:radial-gradient(ellipse at 63% 70%,color-mix(in srgb,var(--vehicle) 20%,#1f2927),transparent 69%),repeating-linear-gradient(150deg,transparent 0 15px,#dce2cc0c 16px 17px)}
+.equipped{background:#374435;color:#ead9ad;border-color:#746e4c}.vehicle-arrow{color:#c9b18b}
+.mission-card{border-color:#394c47;background:linear-gradient(130deg,#23312e,#192322);align-items:center}.mission-card:hover,.mission-card.running{border-color:#b79a6a;background:#2d3a32}
+.mission-card small,.data-footer{color:#aabab1}.mission-reward{display:block;color:#e1bd89;font-size:9px;margin-top:5px;letter-spacing:.02em}
+.overlay-window,.overlay-head{background:#192526;border-color:#698176}.overlay-head{background:#223233}
+.setting,.pause-keys{border-color:#394e48}.setting small{color:#bdc9bb}
+.segmented button,.small-button,.secondary-button,.summary-row,.place-list button,.destination-card,.searchbox{background:#223330;border-color:#4a6257;color:#e4e8d9}
+.segmented button[aria-pressed=true],.small-button:hover,.secondary-button:hover,.place-list .chosen,.place-list button:hover,.destination-card{background:#354a40;border-color:#b49d75;color:#f5e4c6}
+.summary-row svg,.summary-row strong,.quiet-icon,.map-help,.place-list small,.destination-card small{color:#b9d1c5}
+.primary-button{background:#e5bc85;border-color:#e6c498;color:#242a24}.primary-button:hover{background:#f4d2a1}
+.switch[aria-checked=true]{background:#547e6c}.switch[aria-checked=true]::before{background:#d8f0e4}
+input[type=range]{accent-color:#daba83}
+kbd{background:#263733;border-color:#4a655b;color:#e1e6d6}
+.touch-controls button{background:#152a27de;border-color:#658579;color:#edf1de}
+.arrival.scene-state{background:radial-gradient(ellipse at 72% 74%,#4968616e,transparent 67%),linear-gradient(166deg,#203231,#142526 62%,#161e19);overflow:hidden;z-index:2}
+.arrival-content{display:grid;justify-items:center;gap:10px;position:relative}
+.arrival-content>svg{color:#e4c28f}.arrival-content strong{font-size:clamp(40px,6vw,75px);letter-spacing:.015em}
+.arrival-content span{color:#d1dcce}.arrival-content .arrival-region{font-size:9px;letter-spacing:.23em;color:#e5c89f}
+.arrival-lines{position:absolute;left:-20%;right:-20%;bottom:-50%;height:112%;transform:perspective(500px) rotateX(42deg) rotateZ(-17deg);opacity:.33;background:radial-gradient(ellipse,#668d78,transparent 67%),repeating-linear-gradient(90deg,transparent 0 20px,#b4bba2 21px,transparent 22px 43px),repeating-linear-gradient(0deg,transparent 0 22px,#748d78 23px,transparent 24px 49px);mask:linear-gradient(transparent,#000 39%)}
+.arrival-meter{width:min(180px,60vw);height:2px;border-radius:1px;background:#8baba36a;overflow:hidden;margin-top:7px}
+.arrival-meter span{display:block;width:36%;height:100%;background:#efc38a;animation:arrive 1.15s ease-in-out infinite alternate}
+@keyframes arrive{to{transform:translateX(181%)}}
+.service-panel{padding:14px}.service-panel p{margin:10px 2px 0;color:#b7c9bf;font-size:11px}
+.service-status{display:flex;justify-content:space-between;gap:7px;margin-bottom:12px;font-size:11px;color:#becac2}
+.service-status strong{color:#f1d2a0;font-size:15px;margin-left:3px}
+.service-row{display:flex;align-items:center;gap:8px;padding:7px;border:1px solid #40574d;background:#21322e;border-radius:7px;margin-bottom:7px}
+.service-row>div{margin-right:auto;display:grid;gap:3px;font-size:12px}
+.service-row small{color:#b9cac0}
+.interior-prompt{position:absolute;left:50%;bottom:45px;z-index:4;transform:translateX(-50%);padding:7px 10px;border-radius:6px;font-size:11px;font-weight:650;white-space:nowrap}
+.photo-tools{position:absolute;z-index:4;bottom:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;max-width:calc(100% - 15px);gap:8px;padding:6px;border-radius:8px;background:#0e2225ec;border:1px solid #627d70;white-space:nowrap}
+.photo-tools>strong,.photo-tools>label{font-size:10px;margin:0 2px 0 3px;color:#e9dcc4}.photo-tools label{display:grid;gap:2px}.photo-tools input[type=range]{width:95px}
+.weather-sync{display:inline-flex;align-items:center;gap:5px}
+:lang(gu) .intro h1,:lang(hi) .intro h1,:lang(gu) .place-hud h2,:lang(hi) .place-hud h2{line-height:1.12;letter-spacing:0}
+@media(max-width:560px){
+  .viewport-tools{gap:3px}.viewport-tools .icon-button{width:27px;height:27px}
+  .speedometer{bottom:25px;right:8px}.route-hud{max-width:min(54vw,250px)}
+  .photo-tools>strong{display:none}
+}
+@media(pointer:coarse){
+  .speedometer{bottom:79px}.interior-prompt{bottom:103px}
+}
