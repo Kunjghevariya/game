@@ -46,15 +46,15 @@ function nextLane(edge){
 const browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL||"chrome",args:[
   "--enable-webgl","--ignore-gpu-blocklist","--enable-precise-memory-info","--js-flags=--expose-gc",
 ]});
-const report={targetSeconds:seconds,samples:[],sectors:[],meters:0,movingSeconds:0,resets:0,errors:[]};
+const report={targetSeconds:seconds,samples:[],sectors:[],meters:0,movingSeconds:0,resets:0,recoveries:0,errors:[]};
 await mkdir(dirname(out),{recursive:true});
 try{
   const page=await browser.newPage({viewport:{width:1440,height:900}});
   page.on("pageerror",error=>report.errors.push(error.message));
   const chunkTimes=[];
-  page.on("response",response=>{
-    if(response.ok()&&response.url().includes("/data/chunks/")){
-      const timing=response.request().timing();
+  page.on("requestfinished",request=>{
+    if(request.url().includes("/data/chunks/")){
+      const timing=request.timing();
       if(timing.responseEnd>0)chunkTimes.push(timing.responseEnd);
     }
   });
@@ -111,7 +111,7 @@ try{
     },control);
   }
   if(process.env.SOAK_BRIDGE==="1"){
-    const anchor={x:-1431.2,z:-397.2};
+    const anchor={x:-1421,z:-405};
     await page.keyboard.press("f");
     const height=page.getByLabel("Drone altitude",{exact:true});
     await height.waitFor();
@@ -129,12 +129,12 @@ try{
       });
       const dx=anchor.x-position.x,dz=anchor.z-position.z;
       const range=Math.hypot(dx,dz);
-      if(range<12){reached=true;break;}
+      if(range<1.5){reached=true;break;}
       await page.evaluate(([forward,side])=>{
         const pad=navigator.getGamepads()[0];
         const axis=v=>Math.abs(v)<.01?0:-Math.sign(v)*(.19+.81*Math.abs(v));
         pad.axes[0]=axis(side);pad.axes[1]=axis(forward);
-      },[(dx*Math.sin(position.yaw)+dz*Math.cos(position.yaw))/range,(dx*Math.cos(position.yaw)-dz*Math.sin(position.yaw))/range]);
+      },[(dx*Math.sin(position.yaw)+dz*Math.cos(position.yaw))/Math.max(24,range),(dx*Math.cos(position.yaw)-dz*Math.sin(position.yaw))/Math.max(24,range)]);
       await page.waitForTimeout(125);
     }
     await page.evaluate(()=>{const pad=navigator.getGamepads()[0];pad.axes[0]=0;pad.axes[1]=0;});
@@ -153,6 +153,7 @@ try{
   const origin={...p};
   let lastSector="";
   const detours=new Set();
+  let laneVariation=0;
   const cells=new Set();
   let control=[0,.46,0],stateAt=performance.now(),profileAt=0;
   const start=stateAt;
@@ -172,14 +173,15 @@ try{
       if(edge)detours.add(edge.b);
       for(const node of detours)visits.set(node,Math.max(12,visits.get(node)??0));
       console.log(JSON.stringify({recovery:[Math.round(p.x),Math.round(p.z)],yaw:p.yaw,edge}));
-      if(!process.env.SOAK_BRIDGE)await page.keyboard.press("r");
+      if(!process.env.SOAK_BRIDGE){await page.keyboard.press("r");report.resets++;}
       else{
-        await page.keyboard.down("Space");await page.waitForTimeout(190);await page.keyboard.up("Space");
-        const side=report.resets%2===0?-.92:.92;
-        await readState([side,0,.9]);await page.waitForTimeout(1800);
-        await readState([-side,.55,0]);await page.waitForTimeout(700);
+        await page.keyboard.down("Space");await page.waitForTimeout(160);await page.keyboard.up("Space");
+        const side=report.recoveries%2===0?-.86:.86;
+        await readState([side,0,.87]);await page.waitForTimeout(2200);
+        await readState([-side,.48,0]);await page.waitForTimeout(1250);
+        laneVariation=(laneVariation+1)%3;
       }
-      report.resets++;stalled=0;progressAt=now;resetCooldown=now+12_000;
+      report.recoveries++;stalled=0;progressAt=now;resetCooldown=now+12_000;
       edge=null;control=[0,0,0];
       await page.waitForTimeout(400);
       continue;
@@ -202,7 +204,8 @@ try{
       const dx=(b.x-a.x)/len,dz=(b.z-a.z)/len;
       const base=((p.x-a.x)*dx+(p.z-a.z)*dz);
       const at=Math.min(len,Math.max(2,base+4+p.speed*.16));
-      const offset=Math.min(3.5,edge.width*.22)*Math.min(1,Math.max(.25,(len-at)/10));
+      const laneOffset=[.22,.045,-.12][laneVariation];
+      const offset=Math.min(3.5,edge.width*laneOffset)*Math.min(1,Math.max(.25,(len-at)/10));
       const target={x:a.x+dx*at+dz*offset,z:a.z+dz*at-dx*offset};
       const difference=shortestAngle(Math.atan2(target.x-p.x,target.z-p.z)-p.yaw);
       move=Math.abs(difference);
@@ -234,7 +237,7 @@ try{
       const times=[...chunkTimes].sort((a,b)=>a-b);
       report.sectorMedianMs=times[Math.floor(times.length*.5)];report.sectorP95Ms=times[Math.floor(times.length*.95)];
       await writeFile(out,JSON.stringify(report,null,2)+"\n");
-      console.log(JSON.stringify({seconds:Math.round(report.actualSeconds),sectors:cells.size,meters:Math.round(report.meters),speed:p.speed,resets:report.resets,afterGc:sample.afterGcMiB}));
+      console.log(JSON.stringify({seconds:Math.round(report.actualSeconds),sectors:cells.size,meters:Math.round(report.meters),speed:p.speed,resets:report.resets,recoveries:report.recoveries,afterGc:sample.afterGcMiB}));
     }
     await page.waitForTimeout(115);
   }
