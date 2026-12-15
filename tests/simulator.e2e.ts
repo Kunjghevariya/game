@@ -327,6 +327,7 @@ test("Real Life mode has a cockpit and lets players route to a source-backed bus
   await map.getByRole("textbox",{name:"Search locations"}).fill("Anand Hospital - Surat");
   await map.getByRole("button",{name:/Anand Hospital - Surat hospital/i}).click();
   await expect(map.locator(".destination-card")).toContainText("Anand Hospital - Surat");
+  await expect(map.locator(".destination-card")).toContainText(/km by road/i);
   const evidence=map.getByLabel("Business source details");
   await expect(evidence).toContainText("Mapped by OpenStreetMap");
   await expect(evidence).toContainText("Entrance unconfirmed");

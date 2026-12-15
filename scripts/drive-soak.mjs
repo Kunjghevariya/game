@@ -2,6 +2,7 @@ import { chromium } from "playwright";
 import { mkdir,readFile,writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { performance } from "node:perf_hooks";
+import { followCourse } from "./soak-course.mjs";
 
 const url=process.env.SOAK_URL||"http://localhost:3144";
 const seconds=Number(process.env.SOAK_SECONDS||1800);
@@ -70,31 +71,6 @@ function surveyedCourse(start,first){
   return path;
 }
 
-function followCourse(path,position,course){
-  let closest=course.index,dist2=Infinity;
-  for(let i=Math.max(0,course.index-11);i<Math.min(path.length,course.index+13);i++){
-    const d=dist(path[i],position);
-    if(d<dist2){closest=i;dist2=d;}
-  }
-  course.index=closest;
-  const back=course.reverse, endpoint=back?0:path.length-1;
-  const remaining=Math.abs(path[endpoint].d-path[closest].d);
-  if(remaining<4.4&&position.speed<3){
-    course.reverse=!back;course.legs++;
-    return [0,0,0];
-  }
-  const step=Math.max(1,Math.round(position.speed*.067)+1);
-  const index=Math.max(0,Math.min(path.length-1,closest+(back?-1:1)*step));
-  const aim=path[index];
-  const direction=Math.atan2(aim.x-position.x,aim.z-position.z)+(back?Math.PI:0);
-  const heading=shortestAngle(direction-position.yaw);
-  const steer=Math.max(-1,Math.min(1,heading*1.75))*(back?-1:1);
-  const target=Math.min(back?18:33,Math.max(3,remaining*1.8),Math.abs(heading)>.39?13:36);
-  const drive=position.speed<target?Math.max(.22,Math.min(.68,(target-position.speed)*.11)):0;
-  const brake=position.speed>target+2.4?.43:0;
-  return back?[steer,brake,drive]:[steer,drive,brake];
-}
-
 const browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL||"chrome",args:[
   "--enable-webgl","--ignore-gpu-blocklist","--enable-precise-memory-info","--js-flags=--expose-gc",
 ]});
@@ -153,11 +129,12 @@ try{
   await page.goto(url,{waitUntil:"domcontentloaded"});
   await page.locator(".mode-tag .online").waitFor({timeout:30_000});
   await page.mouse.click(200,165);
-  async function readState(control=[0,0,0]){
-    return page.evaluate(([steer,throttle,brake])=>{
+  async function readState(control=[0,0,0,false]){
+    return page.evaluate(([steer,throttle,brake,handbrake=false])=>{
       const pad=navigator.getGamepads()[0];pad.axes[0]=-steer;
       Object.assign(pad.buttons[7],{value:throttle,pressed:throttle>.01});
       Object.assign(pad.buttons[6],{value:brake,pressed:brake>.01});
+      Object.assign(pad.buttons[0],{value:Number(handbrake),pressed:handbrake});
       const node=document.querySelector(".place-hud");
       return {x:Number(node.dataset.worldX),z:Number(node.dataset.worldZ),yaw:Number(node.dataset.worldYaw),speed:Number(node.dataset.speed)};
     },control);
@@ -242,8 +219,20 @@ try{
       continue;
     }
     if(path){
+      const legs=course.legs;
       control=followCourse(path,p,course);
       report.courseLegs=course.legs;
+      if(course.legs>legs){
+        progressAt=now;
+        console.log(JSON.stringify({courseLeg:course.legs,at:[Math.round(p.x),Math.round(p.z)]}));
+      }
+      if(now-progressAt>20_000){
+        report.actualSeconds=(now-start)/1000;
+        report.sectors=[...cells];
+        report.errors.push("The shuttle stopped making progress on the mapped course.");
+        await writeFile(out,JSON.stringify(report,null,2)+"\n");
+        throw new Error("The shuttle stopped making progress on the mapped course.");
+      }
     }else{
     if(!edge)edge=closest(p);
     if(edge){
@@ -305,6 +294,7 @@ try{
   report.actualSeconds=(performance.now()-start)/1000;
   report.sectors=[...cells];
   await writeFile(out,JSON.stringify(report,null,2)+"\n");
-  if(report.actualSeconds<seconds||report.meters<seconds*.8||report.sectors.length<3||report.errors.length)
+  if(report.actualSeconds<seconds||report.meters<seconds*.8||report.sectors.length<3||report.errors.length||
+    (path&&(report.movingSeconds<seconds*.70||course.legs<2)))
     throw new Error("The lap did not meet the driving, streaming or correctness thresholds. See the report.");
 } finally{await browser.close();}
