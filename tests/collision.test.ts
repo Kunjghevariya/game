@@ -139,3 +139,17 @@ test("guardrails leave the adjoining carriageway and lower underpass clear",asyn
   assert.equal(overheadRoadAt(6,12,0,network),5.8);
   assert.equal(overheadRoadAt(10,12,5.8,network),Infinity);
 });
+
+test("the mapped flyover section that stopped the shuttle keeps its inner lane open",async()=>{
+  const {exposedBridgeEdge}=await import("../game/road-detail");
+  const network=[];
+  for(const x of [-7,-6,-5])for(const z of [-3,-2,-1]){
+    const chunk=JSON.parse(readFileSync(`public/data/chunks/${x}_${z}.json`,"utf8")) as Chunk;
+    network.push(...chunk.r);
+  }
+  const blocked=network.find(road=>road[0]===-1493.1&&road[1]===-350.2&&road[2]===-1472.5);
+  assert.ok(blocked);
+  const edge=blocked[4]/2+1.55-.13;
+  assert.deepEqual(exposedBridgeEdge(blocked,-edge,network),[]);
+  assert.deepEqual(exposedBridgeEdge(blocked,edge,network),[blocked]);
+});
