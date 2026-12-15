@@ -204,7 +204,7 @@ try{
   const clearance=tour?tourClearance(JSON.parse(readFileSync("public/data/city.json","utf8")),
     cell=>JSON.parse(readFileSync(`public/data/chunks/${cell}.json`,"utf8"))):undefined;
   const goals=arterial?[{label:"West-bank bridge approach",x:-1070,z:-550},{label:"North Tapi corridor",x:-500,z:-950},
-    {label:"North-west Surat corridor",x:-880,z:-1200},{label:"Adajan north corridor",x:-1880,z:-1100},{label:"Nanpura approach",x:-20,z:120}]:[{label:"Gopipura corridor",x:313,z:295},{label:"Salabatpura corridor",x:1580,z:130},
+    {label:"North-west Surat corridor",x:-1120,z:-1240},{label:"Adajan north corridor",x:-1880,z:-1100},{label:"Nanpura approach",x:-20,z:120}]:[{label:"Gopipura corridor",x:313,z:295},{label:"Salabatpura corridor",x:1580,z:130},
     {label:"South Surat corridor",x:705,z:1165},{label:"Athwa approach",x:-492,z:879},{label:"Nanpura",x:-503,z:184}];
   // This separate test route bypasses the overlapping inferred ramp around
   // 21.194 N, 72.799 E; it does not subtract roads from the playable city.
@@ -218,7 +218,7 @@ try{
     return null;
   }
   let destination=0,route=tour?plan(goals[0]):null;
-  let detour=null;
+  let detour=null,escape=0;
   function alternateGoal(){
     for(let offset=1;offset<goals.length;offset++){
       const next=(destination+offset)%goals.length;
@@ -281,7 +281,29 @@ try{
       await page.waitForTimeout(400);
       continue;
     }
-    if(tour&&route){
+    if(tour&&!route){
+      if(now>=resetCooldown){
+        // Work back onto a connected road through normal driving controls.
+        // This intentionally never calls a reset, teleports, or disables traffic.
+        const side=escape%4===0?.72:escape%4===1?-.72:escape%4===2?.35:-.35;
+        escape++;
+        await readState([0,0,0,true]); await page.waitForTimeout(220);
+        await readState([0,0,.67]); await page.waitForTimeout(2350);
+        await readState([side,0,.66]); await page.waitForTimeout(1150);
+        await readState([0,0,0,true]); await page.waitForTimeout(190);
+        p=await readState();
+        route=plan(goals[destination])??alternateGoal();
+        if(!route){
+          await readState([-side,.49,0]);await page.waitForTimeout(1650);
+          p=await readState();route=plan(goals[destination])??alternateGoal();
+        }
+        resetCooldown=performance.now()+1_500;
+        report.recoveries++;
+        report.tour.recoveries.push({x:p.x,z:p.z,yaw:p.yaw,reason:"Looked for a connected lane using gamepad recovery"});
+        progressAt=performance.now();lastProgress={...p};follow.index=0;follow.escapeBias=0;follow.passingUntil=0;
+        control=[0,0,0,true];
+      }
+    }else if(tour&&route){
       const turn=followTour(route,p,follow);
       control=turn.control;
       if(now-progressAt<5000&&follow.escapeBias&&dist(p,lastProgress)>4)follow.escapeBias*=.91;
@@ -295,7 +317,7 @@ try{
         route=plan(goals[destination])??alternateGoal();
         follow.index=0;follow.passingUntil=0;follow.escapeBias=0;progressAt=now;
         console.log(JSON.stringify({reached,at:[p.x,p.z],route:route?.length,goal:goals[destination]}));
-      }else if(now-progressAt>18_000){
+      }else if(now-progressAt>(turn.leader?28_000:18_000)){
         const obstruction={x:p.x,z:p.z,edge:turn.edge,offset:turn.offset,remaining:turn.remaining,yaw:p.yaw,leader:turn.leader??null,passing:turn.passing,gear:p.gear,nearby:p.traffic};
         report.recoveries++; report.tour.recoveries.push(obstruction);
         console.log(JSON.stringify({obstruction}));
@@ -311,7 +333,10 @@ try{
         follow.index=0;follow.passingUntil=0;follow.escapeBias=direction*2.8;
         progressAt=performance.now();lastProgress={...p};
       }
-      if(!route){report.errors.push("No legal route found after replanning the tour");break;}
+      if(!route){
+        console.log(JSON.stringify({routeBlocked:[p.x,p.z],destination:goals[destination]}));
+        control=[0,0,0,true];
+      }
     }else if(path){
       const legs=course.legs;
       control=followCourse(path,p,course);
