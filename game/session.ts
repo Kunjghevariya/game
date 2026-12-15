@@ -61,15 +61,17 @@ export function useSession(places:Landmark[]){
     const garage=readGarage(readStorage(garageKey));
     const current=useGame.getState();
     useGame.setState({garage,...(garage.fleet[current.vehicle]??freshVehicle())});
-    const prefs=readStorage<Pick<ReturnType<typeof useGame.getState>,"audio"|"volume"|"channelLevels"|"realLife"|"trafficEnabled"|"lookSensitivity"|"quality"|"locale"|"cinematicFx"|"transmission">>(prefsKey);
+    const prefs=readStorage<Pick<ReturnType<typeof useGame.getState>,"audio"|"volume"|"channelLevels"|"realLife"|"trafficEnabled"|"lookSensitivity"|"viewFov"|"audioProfile"|"wideDynamics"|"quality"|"locale"|"cinematicFx"|"transmission">>(prefsKey);
     if(prefs){
       const valid=["Low","Medium","High","Ultra"];
       useGame.setState({
         ...(typeof prefs.audio==="boolean"?{audio:prefs.audio}:{}),
         volume:normalizedLevel(prefs.volume,.58),
         channelLevels:readChannelLevels(prefs.channelLevels),
-        realLife:prefs.realLife===true,trafficEnabled:prefs.trafficEnabled!==false,lookSensitivity:Math.max(.25,Math.min(2,typeof prefs.lookSensitivity==="number"?prefs.lookSensitivity:1)),
-        ...(prefs.quality&&valid.includes(prefs.quality)?{quality:prefs.quality}:{}),
+        realLife:prefs.realLife!==false,camera:prefs.realLife===false?"Chase":"Cockpit",trafficEnabled:prefs.trafficEnabled!==false,lookSensitivity:Math.max(.25,Math.min(2,typeof prefs.lookSensitivity==="number"?prefs.lookSensitivity:1)),
+        viewFov:Math.max(45,Math.min(90,Number.isFinite(prefs.viewFov)?prefs.viewFov!:62)),
+        audioProfile:prefs.audioProfile==="Cabin"||prefs.audioProfile==="Exterior"?prefs.audioProfile:"Auto",wideDynamics:prefs.wideDynamics===true,
+        ...(prefs.quality&&valid.includes(prefs.quality)?{quality:prefs.quality}:matchMedia("(pointer: coarse)").matches?{quality:"Low" as const}:{}),
         ...(prefs.locale==="gu"||prefs.locale==="hi"?{locale:prefs.locale}:{}),
         ...(typeof prefs.cinematicFx==="boolean"?{cinematicFx:prefs.cinematicFx}:{}),
         ...(prefs.transmission==="Manual"?{transmission:"Manual" as const}:{}),
@@ -84,8 +86,8 @@ export function useSession(places:Landmark[]){
     window.addEventListener("pagehide",flush);
     const unsubscribe=useGame.subscribe((state,last)=>{
       if(state.progress!==last.progress)writeStorage(progressKey,state.progress);
-      if(state.quality!==last.quality||state.audio!==last.audio||state.volume!==last.volume||state.channelLevels!==last.channelLevels||state.realLife!==last.realLife||state.trafficEnabled!==last.trafficEnabled||state.lookSensitivity!==last.lookSensitivity||state.locale!==last.locale||state.cinematicFx!==last.cinematicFx||state.transmission!==last.transmission) {
-        writeStorage(prefsKey,{audio:state.audio,volume:state.volume,channelLevels:state.channelLevels,realLife:state.realLife,trafficEnabled:state.trafficEnabled,lookSensitivity:state.lookSensitivity,quality:state.quality,locale:state.locale,cinematicFx:state.cinematicFx,transmission:state.transmission});
+      if(state.quality!==last.quality||state.audio!==last.audio||state.volume!==last.volume||state.channelLevels!==last.channelLevels||state.realLife!==last.realLife||state.trafficEnabled!==last.trafficEnabled||state.lookSensitivity!==last.lookSensitivity||state.viewFov!==last.viewFov||state.audioProfile!==last.audioProfile||state.wideDynamics!==last.wideDynamics||state.locale!==last.locale||state.cinematicFx!==last.cinematicFx||state.transmission!==last.transmission) {
+        writeStorage(prefsKey,{audio:state.audio,volume:state.volume,channelLevels:state.channelLevels,realLife:state.realLife,trafficEnabled:state.trafficEnabled,lookSensitivity:state.lookSensitivity,viewFov:state.viewFov,audioProfile:state.audioProfile,wideDynamics:state.wideDynamics,quality:state.quality,locale:state.locale,cinematicFx:state.cinematicFx,transmission:state.transmission});
       }
       if(state.garage!==last.garage||state.condition!==last.condition)flush();
       if(state.fuel!==last.fuel&&timer===undefined)timer=setTimeout(flush,1600);

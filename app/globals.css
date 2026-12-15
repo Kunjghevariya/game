@@ -339,3 +339,14 @@ kbd{background:#263733;border-color:#4a655b;color:#e1e6d6}
 .pilot-correction { display:grid; gap:.5rem; }
 .pilot-correction label { display:grid; gap:.3rem; font-size:.82rem; }
 .pilot-correction input,.pilot-correction select,.pilot-correction textarea { width:100%; color:inherit; background:#101817; border:1px solid #41534e; border-radius:.35rem; padding:.4rem; }
+
+.real-life-dashboard .scene-vignette,.real-life-dashboard .speed-arc,.real-life-dashboard .speed-ticks,.real-life-dashboard .instrument-lights {display:none}
+.real-life-dashboard .speedometer {width:98px;height:86px;border-radius:10px;background:#10191ed9;border:1px solid #a5bcc04d;box-shadow:none;bottom:16px}
+.real-life-dashboard .speed-read {inset:4px 8px 6px;justify-content:center}
+.real-life-dashboard .speed-read output:not(.gear) {font-size:32px;line-height:1;color:#f1efdf}
+.real-life-dashboard .vehicle-status {display:none}
+.real-life-dashboard .place-hud h2 {font-size:clamp(20px,2.3vw,32px);text-shadow:0 2px 5px #071015}
+.real-life-dashboard .mode-tag {background:#142328c4;border-color:#9dc1b452}
+.real-life-dashboard .route-hud {background:#142328dd;border-color:#9dc1b452}
+.real-life-dashboard .mini-caption kbd {display:none}
+@media(max-width:710px){.real-life-dashboard .speedometer{bottom:14px;width:73px;height:73px}.real-life-dashboard .speed-read output:not(.gear){font-size:25px}}
