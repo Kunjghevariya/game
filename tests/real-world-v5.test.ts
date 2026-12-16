@@ -7,6 +7,7 @@ import type {Building, Road} from "../game/geo";
 import {RoadNetwork} from "../game/navigation";
 import {nearestInspectionRoad, roadCrossSection} from "../game/road-inspection";
 import {vehicles} from "../game/store";
+import {followTour} from "../scripts/drive-tour.mjs";
 
 const lower:Road=[-8,0,8,0,10,0,0,1,0];
 const upper:Road=[-8,0,8,0,10,4,4,1,0];
@@ -57,4 +58,15 @@ test("terrain snapshot decodes to the exact grid count and keeps its unmeasured 
   assert.ok(first>=data.ellipsoidalRangeM[0]-.1&&first<=data.ellipsoidalRangeM[1]+.1);
   assert.equal(data.uncertainty.simulatorDatumOffsetM,null);
   assert.equal(data.uncertainty.roadDeckApproved,false);
+});
+
+test("the endurance driver does not pass stopped traffic through a blocked lane",()=>{
+  const points=Array.from({length:30},(_,index)=>({x:0,y:0,z:index*2,d:index*2,id:1,rank:3,width:10,oneway:0}));
+  const course={points,length:58};
+  const player={x:0,z:10,y:0,yaw:0,speed:0,traffic:[{x:0,z:18,y:0,speed:0}]};
+  const open=followTour(course,player,{index:5},()=>3);
+  const occluded=followTour(course,player,{index:5},(x:number)=>x<-.5?0:3);
+  assert.equal(open.passing,true);
+  assert.equal(occluded.passing,false);
+  assert.ok(Math.abs(occluded.control[0])<1e-6);
 });

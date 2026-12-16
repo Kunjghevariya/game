@@ -135,6 +135,13 @@ try{
   await page.goto(url,{waitUntil:"domcontentloaded"});
   await page.locator(".mode-tag .online").waitFor({timeout:30_000});
   await page.mouse.click(200,165);
+  report.vehicle=process.env.SOAK_VEHICLE||"Pulse GT";
+  if(process.env.SOAK_VEHICLE){
+    const cards=page.getByRole("button",{name:/^Select /});
+    const card=cards.filter({hasText:report.vehicle});
+    await card.click();
+    if(await card.getAttribute("aria-pressed")!=="true")throw Error("The requested endurance vehicle was not selected");
+  }
   if(process.env.SOAK_QUIET==="1"){
     await page.getByRole("button",{name:"Settings",exact:true}).click();
     const settings=page.getByRole("dialog",{name:"Settings"});
@@ -224,7 +231,7 @@ try{
     return null;
   }
   let destination=0,route=tour?plan(goals[0]):null;
-  let detour=null,escape=0,blockedAt=0,lastGoodProgress=0;
+  let detour=null,escape=0,blockedAt=0,lastGoodProgress=performance.now();
   function alternateGoal(){
     for(let offset=1;offset<goals.length;offset++){
       const next=(destination+offset)%goals.length;
@@ -252,6 +259,7 @@ try{
   let recovery=0, stalled=0, move=0, resetCooldown=0;
   let lastProgress={...p}, progressAt=performance.now();
   const origin={...p};
+  let lastTravel={...p};
   let lastSector="";
   const detours=new Set();
   let laneVariation=0;
@@ -259,7 +267,7 @@ try{
   let control=[0,.46,0],stateAt=performance.now(),profileAt=0;
   let captured=false;
   const start=stateAt;
-  let suspendedMs=0,routeMovement=0;
+  let suspendedMs=0;
   const activeSeconds=now=>(now-start-suspendedMs)/1000;
   async function restartRoute(reason){
     const from=[p.x,p.z];
@@ -275,8 +283,8 @@ try{
     destination=report.resets%2===1?1:0;
     detour=null;route=plan(goals[destination])??alternateGoal();
     if(!route){destination=0;route=plan(goals[0]);}
-    escape=0;blockedAt=0;lastGoodProgress=performance.now();routeMovement=0;
-    progressAt=performance.now();lastProgress={...p};follow.index=0;follow.passingUntil=0;follow.escapeBias=0;
+    escape=0;blockedAt=0;lastGoodProgress=performance.now();lastTravel={...p};
+    progressAt=performance.now();lastProgress={...p};follow.index=0;follow.passingUntil=0;
     return [0,.38,0,false];
   }
   while(true){
@@ -298,12 +306,20 @@ try{
     if(activeSeconds(now)>=seconds)break;
     const elapsed=gap>8000?0:Math.min(.4,gap/1000);
     const movement=dist(p,previous);
-    if(movement<25){report.meters+=movement;routeMovement+=movement;}
-    if(routeMovement>55){lastGoodProgress=now;routeMovement=0;}
+    if(movement<25)report.meters+=movement;
+    if(dist(p,lastTravel)>55){lastGoodProgress=now;lastTravel={...p};}
     if(p.speed>5){report.movingSeconds+=elapsed;stalled=0;}else stalled+=elapsed;
     const cell=`${Math.floor(p.x/256)}_${Math.floor(p.z/256)}`;
     if(dist(p,lastProgress)>7){lastProgress={...p};progressAt=now;}
     cells.add(cell);
+    if(tour&&!allowRestart&&now-lastGoodProgress>120_000){
+      report.actualSeconds=activeSeconds(now);
+      report.wallSeconds=(now-start)/1000;
+      report.sectors=[...cells];
+      report.stall={position:[p.x,p.z],gear:p.gear,nearby:p.traffic,control,reason:"No sustained route progress for 120 active seconds"};
+      await writeFile(out,JSON.stringify(report,null,2)+"\n");
+      throw new Error(report.stall.reason);
+    }
     if(process.env.SOAK_CAPTURE&&!captured&&path&&dist(p,origin)>68){
       captured=true;
       await page.screenshot({path:process.env.SOAK_CAPTURE});
@@ -348,17 +364,17 @@ try{
         resetCooldown=performance.now()+1_500;
         report.recoveries++;
         report.tour.recoveries.push({seconds:activeSeconds(now),x:p.x,z:p.z,y:p.y,yaw:p.yaw,reason:"Looked for a connected lane using gamepad recovery"});
-        progressAt=performance.now();lastProgress={...p};follow.index=0;follow.escapeBias=0;follow.passingUntil=0;
+        progressAt=performance.now();lastProgress={...p};follow.index=0;follow.passingUntil=0;
         control=[0,0,0,true];
       }
     }else if(tour&&route){
       blockedAt=0;
-      const turn=followTour(route,p,follow);
+      const turn=followTour(route,p,follow,clearance);
       control=turn.control;
       if(allowRestart&&turn.offset>13&&now-progressAt>3200){
         control=[0,0,0,true];
         route=plan(detour??goals[destination])??alternateGoal();
-        follow.index=0;follow.passingUntil=0;follow.escapeBias=0;progressAt=now;
+        follow.index=0;follow.passingUntil=0;progressAt=now;
       }else if(allowRestart&&lastGoodProgress&&now-lastGoodProgress>62_000){
         control=await restartRoute("Repeated route obstruction with no sustained progress");
       }else if(turn.remaining<6&&Math.hypot(p.x-route.end.x,p.z-route.end.z)<13){
@@ -370,7 +386,7 @@ try{
         const reached=detour?"traffic detour":report.tour.completed.at(-1);
         detour=null;
         route=plan(goals[destination])??alternateGoal();
-        follow.index=0;follow.passingUntil=0;follow.escapeBias=0;progressAt=now;
+        follow.index=0;follow.passingUntil=0;progressAt=now;
         console.log(JSON.stringify({reached,at:[p.x,p.z],route:route?.length,goal:goals[destination]}));
       }else if(now-progressAt>(turn.leader?28_000:18_000)){
         const obstruction={seconds:activeSeconds(now),x:p.x,z:p.z,y:p.y,edge:turn.edge,offset:turn.offset,remaining:turn.remaining,yaw:p.yaw,leader:turn.leader??null,passing:turn.passing,gear:p.gear,nearby:p.traffic};
@@ -385,7 +401,7 @@ try{
         if(report.recoveries%2===0)banned.add(turn.edge);
         route=plan(detour??goals[destination]);
         if(!route){banned.delete(turn.edge);route=alternateGoal()??plan(goals[destination]);}
-        follow.index=0;follow.passingUntil=0;follow.escapeBias=direction*2.8;
+        follow.index=0;follow.passingUntil=0;
         progressAt=performance.now();lastProgress={...p};
       }
       if(!route){
@@ -403,6 +419,7 @@ try{
       if(now-progressAt>(report.traffic?60_000:20_000)){
         report.actualSeconds=activeSeconds(now);
         report.sectors=[...cells];
+        report.stall={position:[p.x,p.z],gear:p.gear,reverse:course.reverse,nearby:p.traffic,control};
         report.stall={player:p,index:course.index,reverse:course.reverse,control};
         report.errors.push("The shuttle stopped making progress on the mapped course.");
         await writeFile(out,JSON.stringify(report,null,2)+"\n");

@@ -218,7 +218,7 @@ export function turnArc(begin,control,end){
   });
 }
 
-export function followTour(path,pose,state){
+export function followTour(path,pose,state,clearance){
   const {points}=path;
   let best=Infinity, along=0, found=state.index;
   const from=Math.max(0,state.index-8),to=Math.min(points.length-1,state.index+22);
@@ -246,12 +246,18 @@ export function followTour(path,pose,state){
     return {...vehicle,ahead:dx*forwardX+dz*forwardZ,side:dx*forwardZ-dz*forwardX};
   });
   const leader=relative.filter(vehicle=>vehicle.ahead>0&&vehicle.ahead<22&&Math.abs(vehicle.side)<2.15).sort((a,b)=>a.ahead-b.ahead)[0];
-  const canPass=width>=8.6&&!relative.some(vehicle=>vehicle!==leader&&vehicle.ahead> -5&&vehicle.ahead<21&&vehicle.side< -1.5&&vehicle.side> -5);
-  if(leader&&leader.speed<2.8&&leader.ahead<13&&canPass&&!state.passingUntil)state.passingUntil=along+17;
-  if(state.passingUntil&&along>=state.passingUntil)state.passingUntil=0;
-  const passing=Boolean(state.passingUntil);
-  const bias=passing?(lane.oneway?(width>=8.6?.85:-1.15):-Math.min(3.4,width*.31)):(state.escapeBias??0);
   const tangent=angle(look.x-target.x,look.z-target.z);
+  const lateral=lane.oneway?.85:-Math.min(3.4,width*.31);
+  const canPass=width>=8.6&&Math.abs(wrap(tangent-pose.yaw))<.38&&
+    !relative.some(vehicle=>vehicle!==leader&&vehicle.ahead> -5&&vehicle.ahead<21&&vehicle.side*Math.sign(lateral)>1.4&&vehicle.side*Math.sign(lateral)<5)&&
+    (!clearance||[target,look].every(point=>{
+      const x=point.x+Math.cos(tangent)*lateral,z=point.z-Math.sin(tangent)*lateral;
+      return clearance(x,z,lane.y??0)>=1.25&&clearance(x,z,lane.y??0,true)>=.25;
+    }));
+  if(leader&&leader.speed<2.8&&leader.ahead<13&&canPass&&!state.passingUntil)state.passingUntil=along+17;
+  if(state.passingUntil&&(!canPass||along>=state.passingUntil))state.passingUntil=0;
+  const passing=Boolean(state.passingUntil);
+  const bias=passing?lateral:0;
   target.x+=Math.cos(tangent)*bias;
   target.z-=Math.sin(tangent)*bias;
   const error=wrap(angle(target.x-pose.x,target.z-pose.z)-pose.yaw);
@@ -262,7 +268,9 @@ export function followTour(path,pose,state){
   const safeGap=leader?Math.max(0,(leader.ahead-5.9)*2.1+leader.speed*3.5):Infinity;
   const targetSpeed=Math.min(pace,passing?19:safeGap);
   const throttle=targetSpeed<1?0:clamp(.28+(targetSpeed-pose.speed)*.07,0,.72);
-  return {remaining,edge:lane.id,offset:best,leader,passing,control:[clamp(error*1.85,-1,1),throttle,0,targetSpeed<1||pose.speed>targetSpeed+3]};
+  /** @type {[number,number,number,boolean]} */
+  const control=[clamp(error*1.85,-1,1),throttle,0,targetSpeed<1||pose.speed>targetSpeed+3];
+  return {remaining,edge:lane.id,offset:best,leader,passing,control};
 }
 
 export function tourClearance(city,loadSector){

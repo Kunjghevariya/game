@@ -1,4 +1,7 @@
 import {expect,test} from "@playwright/test";
+import {readFileSync} from "node:fs";
+
+const recordings=JSON.parse(readFileSync("public/v4/audio/manifest.json","utf8")) as {recordings:{id:string;duration:number}[]};
 
 test("the road overlay shows numerical clearance and toggles live collision geometry",async({page})=>{
   const errors:string[]=[];
@@ -23,7 +26,7 @@ test("the public coverage dashboard reports reviewed imagery, real terrain and d
   await expect(page.getByRole("heading",{name:"Surat data coverage"})).toBeVisible();
   await expect(page.getByText(/4 returned frames · 4 reviewed · 0 usable/)).toBeVisible();
   await expect(page.getByText(/98,728 Copernicus GLO-30 surface samples/)).toBeVisible();
-  await expect(page.getByText(/97 of 99 surveyed cells/)).toBeVisible();
+  await expect(page.getByText(/97 of 99 queried cells/)).toBeVisible();
   await expect(page.getByText(/0 of 10,519 citywide directory records/)).toBeVisible();
   const response=await page.request.get("/v5/coverage.json");
   const data=await response.json();
@@ -33,16 +36,45 @@ test("the public coverage dashboard reports reviewed imagery, real terrain and d
 
 test("a real recording pack loads and plays via the horn and sedan controls",async({page})=>{
   const names:string[]=[];
+  await page.addInitScript(()=>{
+    const decoded=new WeakSet<AudioBuffer>(), used:number[]=[];
+    const NativeContext=window.AudioContext;
+    const decode=NativeContext.prototype.decodeAudioData;
+    const start=AudioBufferSourceNode.prototype.start;
+    let active:AudioContext|undefined;
+    window.AudioContext=new Proxy(NativeContext,{
+      construct(Context,[options]){
+        active=Reflect.construct(Context,["setSinkId" in Context.prototype?{...options,sinkId:{type:"none"}}:options]) as AudioContext;
+        return active;
+      },
+    });
+    NativeContext.prototype.decodeAudioData=function(...args){return decode.apply(this,args).then(buffer=>{decoded.add(buffer);return buffer;});};
+    AudioBufferSourceNode.prototype.start=function(...args){
+      if(this.buffer&&decoded.has(this.buffer))used.push(this.buffer.duration);
+      return start.apply(this,args);
+    };
+    Object.defineProperty(window,"recordedPlayback",{value:used});
+    Object.defineProperty(window,"recordedPlaybackState",{get:()=>active?.state});
+  });
+  const played=async (id:string)=>{
+    const duration=recordings.recordings.find(take=>take.id===id)!.duration;
+    return page.evaluate(duration=>(window as unknown as {recordedPlayback:number[]}).recordedPlayback.some(value=>Math.abs(value-duration)<.014),duration);
+  };
   page.on("response",response=>{if(response.ok()&&response.url().includes("/v4/audio/"))names.push(response.url());});
   await page.goto("/");
   await expect(page.locator(".mode-tag .online")).toBeVisible();
   await page.mouse.click(250,171);
   await expect.poll(()=>names.some(url=>url.endsWith("/manifest.json"))).toBe(true);
+  await expect.poll(()=>page.evaluate(()=>Reflect.get(window,"recordedPlaybackState"))).toBe("running");
   await page.keyboard.press("h");
   await expect.poll(()=>names.some(url=>url.includes("recorded-car-horn"))).toBe(true);
+  await expect.poll(()=>played("recorded-car-horn")).toBe(true);
   await page.getByRole("button",{name:/Metro S/}).click();
   await expect.poll(()=>names.some(url=>url.includes("peugeot-107-idle-reference"))).toBe(true);
   await page.keyboard.down("w");
-  try{await expect.poll(()=>names.some(url=>url.includes("peugeot-107-driving-reference"))).toBe(true);}
+  try{
+    await expect.poll(()=>names.some(url=>url.includes("peugeot-107-driving-reference"))).toBe(true);
+    await expect.poll(()=>played("peugeot-107-driving-reference")).toBe(true);
+  }
   finally{await page.keyboard.up("w");}
 });

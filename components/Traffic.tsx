@@ -25,12 +25,17 @@ const makeActor=(i:number):Actor=>({lane:null,t:0,speed:0,seed:7141+i*17329,x:0,
 const random=(a:Actor)=>{a.seed=(Math.imul(a.seed,1664525)+1013904223)>>>0;return a.seed/4294967296;};
 
 function graph(chunks:Chunk[]) {
-  const nodes=new Map<string,Node>(), lanes:Lane[]=[];
+  const nodes:Node[]=[], lanes:Lane[]=[];
+  const locations=new Map<string,Node[]>();
   const index=new Map<string,Lane>();
   function node(x:number,z:number,y:number){
-    const id=`${Math.round(x*.72)},${Math.round(z*.72)},${Math.round(y*.45)}`;
-    let n=nodes.get(id);
-    if(!n){n={id,x,z,y,lanes:[],signal:false};nodes.set(id,n);}
+    const location=`${Math.round(x*.72)},${Math.round(z*.72)}`;
+    const levels=locations.get(location)??[];
+    const existing=levels.find(candidate=>Math.abs(candidate.y-y)<=.42);
+    if(existing)return existing;
+    const id=`${location},${Math.round(y*100)}`;
+    const n={id,x,z,y,lanes:[],signal:false};
+    levels.push(n);locations.set(location,levels);nodes.push(n);
     return n;
   }
   for(const chunk of chunks)for(const road of chunk.r){
@@ -46,7 +51,7 @@ function graph(chunks:Chunk[]) {
     }
     lane(a,b,false);if(!road[8])lane(b,a,true);
   }
-  const junctions=[...nodes.values()].filter(node=>{
+  const junctions=nodes.filter(node=>{
     node.signal=node.y<.28&&node.lanes.length>=3&&node.lanes.filter(lane=>lane.road[7]>=2).length>=2;
     return node.signal;
   });
@@ -194,8 +199,11 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
           const dx=x-actor.x,dz=z-actor.z, ahead=dx*fx+dz*fz;
           if(ahead>0&&ahead<15+buffer&&Math.abs(dx*fz-dz*fx)<range)speed=followingSpeed(speed,ahead-buffer,otherSpeed);
         };
-        if(state.mode!=="drone"&&Math.abs(state.altitude-actor.y)<2.3)avoid(px,pz,state.mode==="walk"?1.2:2.1,
-          Math.cos(state.yaw-l.angle)>.78?state.speed/3.6:0,playerBuffer);
+        if(state.mode!=="drone"&&Math.abs(state.altitude-actor.y)<2.3){
+          const reversing=state.mode==="drive"&&state.gear==="R";
+          const sameDirection=!reversing&&Math.cos(state.yaw-l.angle)>.78;
+          avoid(px,pz,state.mode==="walk"?1.2:2.1,sameDirection?state.speed/3.6:0,playerBuffer+(reversing?1:0));
+        }
         for(const other of carPool.current)if(other!==actor&&other.lane&&Math.abs(actor.y-other.y)<2)avoid(other.x,other.z,1.6,Math.cos(other.angle-l.angle)>.6?other.speed:0);
         for(const other of pedPool.current)if(other.lane)avoid(other.x,other.z,1.12);
         actor.braking=speed<actor.speed-.66||speed<.48;

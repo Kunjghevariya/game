@@ -19,7 +19,7 @@ const metrics=[
   {key:"geographicallySourcedRoads",label:"Source-backed road locations",denominator:"bundled drivable segments"},
   {key:"inferredElevatedRoads",label:"Inferred elevated geometry",denominator:"bundled drivable segments"},
   {key:"unverifiedRoadElevations",label:"Unverified road elevations",denominator:"bundled drivable segments"},
-  {key:"cellsWithoutFrames",label:"Mapillary cells without imagery",denominator:"surveyed cells in the extract"},
+  {key:"cellsWithoutFrames",label:"Mapillary cells without imagery",denominator:"queried cells in the extract"},
 ] as const;
 
 type Metric={count:number;total:number;percent:number|null};
@@ -54,7 +54,7 @@ export default function Coverage(){
         <p>{imagery.summary.imageCount} returned frames · {imagery.summary.facadeVisibility.reviewed} reviewed · {coverage.usableFacadeFrames} usable facade frames</p>
         <div className={styles.sequences}>{imagery.summary.continuity.map(sequence=><article key={sequence.id}>
           <h3>{sequence.location[1].toFixed(5)}° N, {sequence.location[0].toFixed(5)}° E</h3>
-          <p>{date.format(new Date(sequence.latest))} · {sequence.frames} frames · {sequence.usableFrames} usable</p>
+          <p>{date.format(new Date(sequence.latest))} · {sequence.frames} {sequence.frames===1?"frame":"frames"} · {sequence.usableFrames} usable</p>
           <ul>{sequence.images.map(image=><li key={image.id}>{image.review??"Review pending"} <a href={`https://www.mapillary.com/app/?pKey=${image.id}`} rel="noreferrer">{image.creator??"Mapillary frame"}</a></li>)}</ul>
         </article>)}</div>
       </>}
