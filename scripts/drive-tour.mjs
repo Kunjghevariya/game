@@ -2,7 +2,8 @@ const angle = (x,z) => Math.atan2(x,z);
 const wrap = value => Math.atan2(Math.sin(value),Math.cos(value));
 const clamp = (value,min,max) => Math.min(max,Math.max(min,value));
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
-const nodeKey = (x,z,y) => `${Math.round(x*.72)},${Math.round(z*.72)},${Math.round(y*.42)}`;
+const nodeKey = (x,z) => `${Math.round(x*.72)},${Math.round(z*.72)}`;
+const transition = (from,to) => `${from.id}>${to.id}`;
 
 class Queue {
   items=[];
@@ -34,9 +35,12 @@ class Queue {
 export function tourNetwork(roads){
   const nodes=new Map(),lanes=[];
   function find(x,z,y){
-    const id=nodeKey(x,z,y);
-    if(!nodes.has(id))nodes.set(id,{id,x,z,y,out:[]});
-    return nodes.get(id);
+    const id=nodeKey(x,z), levels=nodes.get(id)??[];
+    const existing=levels.find(node=>Math.abs(node.y-y)<=.42);
+    if(existing)return existing;
+    const node={id:`${id},${levels.length}`,x,z,y,out:[]};
+    levels.push(node);nodes.set(id,levels);
+    return node;
   }
   function link(from,to,road){
     if(from===to)return;
@@ -71,7 +75,21 @@ function closest(lanes,pose){
   return entries.sort((a,b)=>a.score-b.score).slice(0,5);
 }
 
-function routeFrom(first,goal,banned,minimumRank){
+function canContinue(edge,minimumRank){
+  const seen=new Set([edge.id]), queue=[{edge,distance:0}];
+  for(let index=0;index<Math.min(90,queue.length);index++){
+    const current=queue[index];
+    if(current.distance>=140&&distance(edge.to,current.edge.to)>=75)return true;
+    for(const next of current.edge.to.out){
+      if(seen.has(next.id)||next.to===current.edge.from||next.road[7]<minimumRank||Math.abs(wrap(next.yaw-current.edge.yaw))>2.57)continue;
+      seen.add(next.id);
+      queue.push({edge:next,distance:current.distance+next.length});
+    }
+  }
+  return false;
+}
+
+function routeFrom(first,goal,banned,minimumRank,through){
   const frontier=new Queue(), seen=new Map(), predecessor=new Map();
   seen.set(first.id,0);
   frontier.push({edge:first,cost:0,priority:0});
@@ -82,14 +100,14 @@ function routeFrom(first,goal,banned,minimumRank){
     if(priority>best)break;
     visited++;
     const left=distance(edge.to,goal);
-    if(edge!==first&&left<110&&edge.road[7]>=1&&edge.to.y<1&&cost+left*2.1<best){
+    if(edge!==first&&left<110&&edge.road[7]>=1&&edge.to.y<1&&cost+left*2.1<best&&(!through||canContinue(edge,minimumRank))){
       end=edge;best=cost+left*2.1;
     }
     for(const next of edge.to.out){
-      if(next.to===edge.from||banned.has(next.id)||next.road[7]<minimumRank)continue;
+      if(next.to===edge.from||banned.has(next.id)||banned.has(transition(edge,next))||next.road[7]<minimumRank)continue;
       const turn=Math.abs(wrap(next.yaw-edge.yaw));
       if(turn>2.57)continue;
-      const weight=next.length*(1+.18*Math.max(0,4-next.road[7])+(next.road[4]<6?.7:0))+(turn>.42?turn*11:0);
+      const weight=next.length*(1+.18*Math.max(0,4-next.road[7])+(next.road[4]<6?.7:0))+(turn>.42?turn*11:0)+turn*Math.max(0,8-next.road[4])*5;
       const attempt=cost+weight;
       if(attempt>=(seen.get(next.id)??Infinity))continue;
       seen.set(next.id,attempt);predecessor.set(next.id,edge);
@@ -111,21 +129,21 @@ const shift = (lane,point,lateral) => {
 
 function interpolate(a,b,t){return {x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t};}
 
-export function tourPath(lanes,pose,goal,banned=new Set(),clearance,minimumRank=0){
+export function tourPath(lanes,pose,goal,banned=new Set(),clearance,minimumRank=0,through=false){
   const avoided=new Set(banned);
-  for(let attempt=0;attempt<8;attempt++){
-    const plan=buildPath(lanes,pose,goal,avoided,clearance,minimumRank);
+  for(let attempt=0;attempt<14;attempt++){
+    const plan=buildPath(lanes,pose,goal,avoided,clearance,minimumRank,through);
     if(!plan||!plan.obstruction)return plan;
-    avoided.add(plan.obstruction.id);
+    avoided.add(plan.obstruction);
   }
   return null;
 }
 
-function buildPath(lanes,pose,goal,banned,clearance,minimumRank){
+function buildPath(lanes,pose,goal,banned,clearance,minimumRank,through){
   const candidates=closest(lanes,pose);
   let start,route;
   for(const choice of candidates){
-    route=routeFrom(choice.lane,goal,banned,minimumRank);
+    route=routeFrom(choice.lane,goal,banned,minimumRank,through);
     if(route){start=choice;break;}
   }
   if(!start||!route)return null;
@@ -145,7 +163,7 @@ function buildPath(lanes,pose,goal,banned,clearance,minimumRank){
         headroom=Math.min(headroom,clearance(point.x,point.z,y,true));
       }
       const score=Math.min(1.2,margin)*2+clamp(headroom,-1.6,1.2)*.8-Math.abs(multiple-preferred)*.4;
-      if(!choice||score>choice.score)choice={offset,score,margin};
+      if(!choice||score>choice.score)choice={offset,score,margin,headroom};
     }
     return choice;
   }
@@ -160,23 +178,44 @@ function buildPath(lanes,pose,goal,banned,clearance,minimumRank){
     const trim=(other)=>other?Math.min(6.6,edge.length*.36,other.length*.36):0;
     const from=i===0?start.t:trim(last)/edge.length,to=1-trim(next)/edge.length;
     const lane=pickOffset(edge,Math.min(from,to),Math.max(from,to));
-    if(lane&&lane.margin<.76&&i>0)return {obstruction:edge};
+    if(lane&&(lane.margin<.89||lane.headroom<0)&&i>0)return {obstruction:edge.id};
     const offset=lane?.offset;
     const begin=shift(edge,interpolate(edge.from,edge.to,from),offset);
     const finish=shift(edge,interpolate(edge.from,edge.to,to),offset);
     if(last){
       const previous=points.at(-1);
       const center=interpolate(shift(last,edge.from,lastOffset),shift(edge,edge.from,offset),.5);
-      for(let step=1;step<=6;step++){
-        const t=step/6;
-        push(interpolate(interpolate(previous,center,t),interpolate(center,begin,t),t),edge);
-      }
-    }else push(begin,edge);
+      const endY=edge.from.y+(edge.to.y-edge.from.y)*from;
+      const controls=[center,edge.from,shift(last,edge.from,lastOffset),shift(edge,edge.from,offset)];
+      const arc=controls.map(control=>turnArc(previous,control,begin)).find(points=>!clearance||points.every((point,index)=>{
+        const y=previous.y+(endY-previous.y)*(index+1)/points.length;
+        if(clearance(point.x,point.z,y)<.89||clearance(point.x,point.z,y,true)<0)return false;
+        if(!through)return true;
+        const a=points[index-1]??previous, b=points[index+1]??begin;
+        const length=distance(a,b);
+        if(length<.1)return true;
+        const fx=(b.x-a.x)/length, fz=(b.z-a.z)/length;
+        return [-2,2].every(offset=>clearance(point.x+fx*offset,point.z+fz*offset,y)>=.93);
+      }));
+      if(!arc)return {obstruction:transition(last,edge)};
+      for(const point of arc)push({...point,y:endY},edge);
+    }else push({...begin,y:edge.from.y+(edge.to.y-edge.from.y)*from},edge);
     const count=Math.max(1,Math.ceil(distance(begin,finish)/2.4));
-    for(let step=1;step<=count;step++)push(interpolate(begin,finish,step/count),edge);
+    for(let step=1;step<=count;step++){
+      const fraction=step/count, t=from+(to-from)*fraction;
+      push({...interpolate(begin,finish,fraction),y:edge.from.y+(edge.to.y-edge.from.y)*t},edge);
+    }
     lastOffset=offset;
   }
   return {points,end:route.at(-1).to,length:points.at(-1).d};
+}
+
+export function turnArc(begin,control,end){
+  const count=Math.max(3,Math.ceil((distance(begin,control)+distance(control,end))/.85));
+  return Array.from({length:count},(_,index)=>{
+    const t=(index+1)/count;
+    return interpolate(interpolate(begin,control,t),interpolate(control,end,t),t);
+  });
 }
 
 export function followTour(path,pose,state){
@@ -198,9 +237,9 @@ export function followTour(path,pose,state){
     while(index<points.length-2&&points[index+1].d<target)index++;
     return interpolate(points[index],points[index+1],clamp((target-points[index].d)/(points[index+1].d-points[index].d),0,1));
   };
-  const target=seek(3.2+Math.min(9,pose.speed*.16));
-  const look=seek(13+pose.speed*.18);
   const lane=points[found],width=lane.width;
+  const target=seek((width<7?2.5:3.2)+Math.min(9,pose.speed*.16));
+  const look=seek(13+pose.speed*.18);
   const forwardX=Math.sin(pose.yaw),forwardZ=Math.cos(pose.yaw);
   const relative=(pose.traffic??[]).filter(vehicle=>Math.abs(vehicle.y-(pose.y??0))<2.5).map(vehicle=>{
     const dx=vehicle.x-pose.x,dz=vehicle.z-pose.z;
@@ -217,9 +256,9 @@ export function followTour(path,pose,state){
   target.z-=Math.sin(tangent)*bias;
   const error=wrap(angle(target.x-pose.x,target.z-pose.z)-pose.yaw);
   const turn=wrap(tangent-pose.yaw);
-  const limit=lane.rank>=3?38:29;
+  const limit=lane.rank>=3?38:width<6?21:29;
   const remaining=path.length-along;
-  const pace=remaining<8?13:Math.abs(error)>.72?11:Math.abs(error)>.42||Math.abs(turn)>1?16:Math.abs(turn)>.5?21:limit;
+  const pace=remaining<8?13:Math.abs(error)>.72?8.5:Math.abs(error)>.42||Math.abs(turn)>1?13:Math.abs(turn)>.5?18:limit;
   const safeGap=leader?Math.max(0,(leader.ahead-5.9)*2.1+leader.speed*3.5):Infinity;
   const targetSpeed=Math.min(pace,passing?19:safeGap);
   const throttle=targetSpeed<1?0:clamp(.28+(targetSpeed-pose.speed)*.07,0,.72);

@@ -1,0 +1,353 @@
+{
+  "cityRevision": "20261214_190122_pt",
+  "tour": "V4 final active run",
+  "recoveries": [
+    {
+      "number": 1,
+      "location": [
+        72.81574287655235,
+        21.19300516667929
+      ],
+      "baselineEdge": 51197,
+      "geometry": {
+        "roadWidthM": 12,
+        "roadClass": 3,
+        "distanceFromCenterM": 2.795,
+        "centerOpenWidthM": 12,
+        "centeredMarginM": 5.05
+      },
+      "nearby": [
+        {
+          "distanceM": 19.056,
+          "speedKmh": 12.5
+        }
+      ],
+      "reason": null,
+      "evidence": "cause unresolved; static sweep and contact data unavailable"
+    },
+    {
+      "number": 2,
+      "location": [
+        72.80679593771329,
+        21.1986335718142
+      ],
+      "baselineEdge": 50856,
+      "geometry": {
+        "roadWidthM": 14,
+        "roadClass": 4,
+        "distanceFromCenterM": 0.729,
+        "centerOpenWidthM": 9.876,
+        "centeredMarginM": 1.926
+      },
+      "nearby": [
+        {
+          "distanceM": 7.556,
+          "speedKmh": 0
+        }
+      ],
+      "reason": null,
+      "evidence": "stationary traffic nearby; contact unrecorded"
+    },
+    {
+      "number": 3,
+      "location": [
+        72.80454874879648,
+        21.199446276187206
+      ],
+      "baselineEdge": 50904,
+      "geometry": {
+        "roadWidthM": 12,
+        "roadClass": 3,
+        "distanceFromCenterM": 2.883,
+        "centerOpenWidthM": 12,
+        "centeredMarginM": 5.05
+      },
+      "nearby": [],
+      "reason": null,
+      "evidence": "cause unresolved; static sweep and contact data unavailable"
+    },
+    {
+      "number": 4,
+      "location": [
+        72.801985755586,
+        21.195181722292002
+      ],
+      "baselineEdge": 49277,
+      "geometry": {
+        "roadWidthM": 9,
+        "roadClass": 2,
+        "distanceFromCenterM": 1.439,
+        "centerOpenWidthM": 9,
+        "centeredMarginM": 3.55
+      },
+      "nearby": [
+        {
+          "distanceM": 17.794,
+          "speedKmh": 9.5
+        }
+      ],
+      "reason": null,
+      "evidence": "cause unresolved; static sweep and contact data unavailable"
+    },
+    {
+      "number": 5,
+      "location": [
+        72.80604155700654,
+        21.201716812267495
+      ],
+      "baselineEdge": 49571,
+      "geometry": {
+        "roadWidthM": 9,
+        "roadClass": 2,
+        "distanceFromCenterM": 0.916,
+        "centerOpenWidthM": 9,
+        "centeredMarginM": 3.55
+      },
+      "nearby": [],
+      "reason": null,
+      "evidence": "cause unresolved; static sweep and contact data unavailable"
+    },
+    {
+      "number": 6,
+      "location": [
+        72.80594044108007,
+        21.201634945935552
+      ],
+      "baselineEdge": null,
+      "geometry": {
+        "roadWidthM": 9,
+        "roadClass": 2,
+        "distanceFromCenterM": 10.649,
+        "centerOpenWidthM": 9,
+        "centeredMarginM": 3.55
+      },
+      "nearby": [],
+      "reason": "Looked for a connected lane using gamepad recovery",
+      "evidence": "driver could not find a connected lane"
+    },
+    {
+      "number": 7,
+      "location": [
+        72.80595451307885,
+        21.201646440473056
+      ],
+      "baselineEdge": null,
+      "geometry": {
+        "roadWidthM": 9,
+        "roadClass": 2,
+        "distanceFromCenterM": 9.283,
+        "centerOpenWidthM": 9,
+        "centeredMarginM": 3.55
+      },
+      "nearby": [],
+      "reason": "Looked for a connected lane using gamepad recovery",
+      "evidence": "driver could not find a connected lane"
+    },
+    {
+      "number": 8,
+      "location": [
+        72.80595549365677,
+        21.201633673664666
+      ],
+      "baselineEdge": null,
+      "geometry": {
+        "roadWidthM": 9,
+        "roadClass": 2,
+        "distanceFromCenterM": 10.687,
+        "centerOpenWidthM": 9,
+        "centeredMarginM": 3.55
+      },
+      "nearby": [],
+      "reason": "Looked for a connected lane using gamepad recovery",
+      "evidence": "driver could not find a connected lane"
+    },
+    {
+      "number": 9,
+      "location": [
+        72.80594490129876,
+        21.201643007326137
+      ],
+      "baselineEdge": null,
+      "geometry": {
+        "roadWidthM": 9,
+        "roadClass": 2,
+        "distanceFromCenterM": 9.728,
+        "centerOpenWidthM": 9,
+        "centeredMarginM": 3.55
+      },
+      "nearby": [],
+      "reason": "Looked for a connected lane using gamepad recovery",
+      "evidence": "driver could not find a connected lane"
+    },
+    {
+      "number": 10,
+      "location": [
+        72.8157426773357,
+        21.193004628389634
+      ],
+      "baselineEdge": 51197,
+      "geometry": {
+        "roadWidthM": 12,
+        "roadClass": 3,
+        "distanceFromCenterM": 2.737,
+        "centerOpenWidthM": 12,
+        "centeredMarginM": 5.05
+      },
+      "nearby": [
+        {
+          "distanceM": 8.172,
+          "speedKmh": 12.5
+        }
+      ],
+      "reason": null,
+      "evidence": "cause unresolved; static sweep and contact data unavailable"
+    },
+    {
+      "number": 11,
+      "location": [
+        72.81573439937382,
+        21.192988495410457
+      ],
+      "baselineEdge": 51197,
+      "geometry": {
+        "roadWidthM": 12,
+        "roadClass": 3,
+        "distanceFromCenterM": 0.83,
+        "centerOpenWidthM": 12,
+        "centeredMarginM": 5.05
+      },
+      "nearby": [],
+      "reason": null,
+      "evidence": "cause unresolved; static sweep and contact data unavailable"
+    },
+    {
+      "number": 12,
+      "location": [
+        72.81574412843526,
+        21.193003694858113
+      ],
+      "baselineEdge": 51197,
+      "geometry": {
+        "roadWidthM": 12,
+        "roadClass": 3,
+        "distanceFromCenterM": 2.76,
+        "centerOpenWidthM": 12,
+        "centeredMarginM": 5.05
+      },
+      "nearby": [],
+      "reason": null,
+      "evidence": "cause unresolved; static sweep and contact data unavailable"
+    },
+    {
+      "number": 13,
+      "location": [
+        72.81574459388645,
+        21.193007627707615
+      ],
+      "baselineEdge": 51197,
+      "geometry": {
+        "roadWidthM": 12,
+        "roadClass": 3,
+        "distanceFromCenterM": 3.118,
+        "centerOpenWidthM": 12,
+        "centeredMarginM": 5.05
+      },
+      "nearby": [],
+      "reason": null,
+      "evidence": "cause unresolved; static sweep and contact data unavailable"
+    },
+    {
+      "number": 14,
+      "location": [
+        72.80679873071433,
+        21.19863687321383
+      ],
+      "baselineEdge": 50856,
+      "geometry": {
+        "roadWidthM": 14,
+        "roadClass": 4,
+        "distanceFromCenterM": 0.327,
+        "centerOpenWidthM": 9.691,
+        "centeredMarginM": 1.741
+      },
+      "nearby": [
+        {
+          "distanceM": 7.113,
+          "speedKmh": 0
+        }
+      ],
+      "reason": null,
+      "evidence": "stationary traffic nearby; contact unrecorded"
+    }
+  ],
+  "resets": [
+    {
+      "number": 1,
+      "seconds": 890,
+      "location": [
+        72.80596240355665,
+        21.201654285776037
+      ],
+      "geometry": {
+        "roadWidthM": 9,
+        "roadClass": 2,
+        "distanceFromCenterM": 8.363,
+        "centerOpenWidthM": 9,
+        "centeredMarginM": 3.55
+      },
+      "reason": "No reachable path after gamepad recovery"
+    },
+    {
+      "number": 2,
+      "seconds": 1103,
+      "location": [
+        72.81574557468483,
+        21.193010220758854
+      ],
+      "geometry": {
+        "roadWidthM": 12,
+        "roadClass": 3,
+        "distanceFromCenterM": 3.4,
+        "centerOpenWidthM": 12,
+        "centeredMarginM": 5.05
+      },
+      "reason": "Repeated route obstruction with no sustained progress"
+    }
+  ],
+  "ramp": {
+    "location": [
+      72.799,
+      21.194
+    ],
+    "searchRadiusM": 38,
+    "candidateSegments": 16,
+    "maximumDeckAtAnchorM": 0,
+    "overlaps": [
+      {
+        "inferredRoadIndex": 29341,
+        "lowerRoadIndex": 27568,
+        "deckDifferenceM": 0.462,
+        "lateralSeparationM": 2.917,
+        "upperWidthM": 10.54,
+        "lowerWidthM": 10.54,
+        "location": [
+          72.79872527590014,
+          21.19399859301881
+        ]
+      },
+      {
+        "inferredRoadIndex": 29341,
+        "lowerRoadIndex": 28682,
+        "deckDifferenceM": 0.462,
+        "lateralSeparationM": 5.622,
+        "upperWidthM": 10.54,
+        "lowerWidthM": 12,
+        "location": [
+          72.79872527590014,
+          21.19399859301881
+        ]
+      }
+    ],
+    "minimumCenterlineDistanceM": 13.911488634647254
+  }
+}

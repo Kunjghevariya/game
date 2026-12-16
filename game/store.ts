@@ -10,6 +10,7 @@ export const vehicles = [
   { id: "motorcycle", name: "Apex 900", type: "Motorcycle", accent: "#ff9664", max: 182, power: 10.1, steer: 2.06, width: .78, length: 2.20, height: 1.18, wheel: .32 },
   { id: "suv", name: "Terra X", type: "SUV", accent: "#a0c5a9", max: 158, power: 7.3, steer: 1.42, width: 1.92, length: 4.65, height: 1.87, wheel: .40 },
   { id: "sedan", name: "Metro S", type: "Sedan", accent: "#a3c4d8", max: 168, power: 7.5, steer: 1.60, width: 1.735, length: 4.00, height: 1.525, wheel: .31 },
+  { id: "hatchback", name: "Metro H", type: "Hatchback", accent: "#e4a278", max: 150, power: 6.8, steer: 1.77, width: 1.71, length: 3.79, height: 1.52, wheel: .29 },
   { id: "scooter", name: "Tempo", type: "Scooter", accent: "#78ccbc", max: 85, power: 5.8, steer: 2.24, width: .70, length: 1.88, height: 1.10, wheel: .25 },
   { id: "rickshaw", name: "Surat Auto", type: "Auto-rickshaw", accent: "#f1c56c", max: 73, power: 5.4, steer: 1.85, width: 1.35, length: 2.68, height: 1.76, wheel: .27 },
   { id: "bus", name: "Tapi Transit", type: "City bus", accent: "#97aff4", max: 105, power: 4.2, steer: 1.02, width: 2.42, length: 9.0, height: 3.02, wheel: .48 },
@@ -41,6 +42,7 @@ type Game = {
   photo:boolean; captureVersion:number; focusDepth:number; padConnected:boolean; locale:"en"|"gu"|"hi";
   realLife:boolean; trafficEnabled:boolean; lookSensitivity:number; viewFov:number; audioProfile:"Auto"|"Cabin"|"Exterior"; wideDynamics:boolean; pilot:PilotSurvey|null; captureFootprints:Record<string,string[]>;
   weatherOrigin:"simulation"|"open-meteo"; weatherObserved:string|null;
+  roadInspection:boolean; inspectionColliders:boolean;
 };
 
 export const useGame = create<Game>(() => ({
@@ -52,6 +54,7 @@ export const useGame = create<Game>(() => ({
   mission: null, progress: { completed: 0, discovered: [] }, destination: null, route: [],
   notice: "", garage:freshGarage(),interior:null,nearService:null,photo:false,captureVersion:0,focusDepth:0,padConnected:false,locale:"en",
   weatherOrigin:"simulation",weatherObserved:null,realLife:true,trafficEnabled:true,lookSensitivity:1,viewFov:62,audioProfile:"Auto",wideDynamics:false,pilot:null,captureFootprints:{},
+  roadInspection:false,inspectionColliders:false,
 }));
 
 let noticeTimer: ReturnType<typeof setTimeout>;

@@ -8,11 +8,15 @@ const models = {
   sports: {length:4.48,width:1.90,wheel:.36,paint:"#a16afa",style:"sport",height:1.24},
   suv: {length:4.65,width:1.92,wheel:.40,paint:"#658971",style:"suv",height:1.87},
   sedan: {length:4.00,width:1.735,wheel:.31,paint:"#aab8c3",style:"sedan",height:1.525},
+  hatchback: {length:3.79,width:1.71,wheel:.29,paint:"#9e5335",style:"hatchback",height:1.52},
   motorcycle: {length:2.20,width:.78,wheel:.32,paint:"#fa783b",style:"bike",height:1.18},
   scooter: {length:1.88,width:.70,wheel:.25,paint:"#76bca8",style:"scooter",height:1.10},
   rickshaw: {length:2.68,width:1.35,wheel:.27,paint:"#476d45",style:"auto",height:1.76},
   bus: {length:9.0,width:2.42,wheel:.48,paint:"#366e86",style:"bus",height:3.02},
 };
+const requested=process.argv[2];
+if(requested&&!Object.hasOwn(models,requested))throw Error(`Unknown vehicle ${requested}`);
+const selected=Object.entries(models).filter(([id])=>!requested||id===requested);
 await MeshoptEncoder.ready;
 const io = new NodeIO().registerExtensions([EXTMeshoptCompression,KHRMaterialsClearcoat,KHRMaterialsEmissiveStrength]).registerDependencies({
   "meshopt.encoder": MeshoptEncoder,
@@ -21,7 +25,7 @@ const io = new NodeIO().registerExtensions([EXTMeshoptCompression,KHRMaterialsCl
 await mkdir("public/models",{recursive:true});
 await mkdir("public/audio",{recursive:true});
 
-for (const [id,spec] of Object.entries(models)) {
+for (const [id,spec] of selected) {
   const doc=new Document(), buffer=doc.createBuffer(), scene=doc.createScene(id);
   doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({method:EXTMeshoptCompression.EncoderMethod.QUANTIZE});
   const clearcoat=doc.createExtension(KHRMaterialsClearcoat);
@@ -136,7 +140,7 @@ for (const [id,spec] of Object.entries(models)) {
     box("rear lamp",.22,.08,.06,0,.71,-a*.81,"tail");
     box("exhaust",.10,.10,l*.38,w*.32,.41,-a*.32,"alloy");
   } else {
-    const bus=style==="bus", suv=style==="suv", auto=style==="auto", sport=style==="sport";
+    const bus=style==="bus", suv=style==="suv", auto=style==="auto", sport=style==="sport", hatch=style==="hatchback";
     const sill=bus?.38:Math.max(.17,r*.60), deck=bus?1.02:suv?.99:auto?.65:sport?.68:.81;
     const bodyName=bus?"Coachwork":"Lower body";
     const track=b*(bus?.76:.84), axle=l*(bus?.32:.33);
@@ -174,9 +178,9 @@ for (const [id,spec] of Object.entries(models)) {
         box("boarding step",.16,.08,.71,b*.92,deck*.53,z,"alloy");
       }
     } else {
-      const rear=sport?-.68:suv?-.79:-.73, front=sport?.59:suv?.65:.64;
-      section("Canopy glass",[[a*rear,b*.89,deck*.92,deck*.98],[-a*.36,b*.80,deck*.97,h],[a*.20,b*.80,deck*.96,h*.995],[a*front,b*.88,deck*.93,deck*.99]],"glass");
-      section("Roof", [[-a*.40,b*.64,h-.065,h-.025],[-a*.31,b*.65,h-.06,h+.015],[a*.16,b*.65,h-.06,h+.01],[a*.24,b*.62,h-.055,h-.037]],"paint");
+      const rear=sport?-.68:suv?-.79:hatch?-.94:-.73, front=sport?.59:suv?.65:.64;
+      section("Canopy glass",[[a*rear,b*.89,deck*.92,deck*.98],[-a*(hatch?.66:.36),b*.80,deck*.97,h],[a*.20,b*.80,deck*.96,h*.995],[a*front,b*.88,deck*.93,deck*.99]],"glass");
+      section("Roof", [[-a*(hatch?.73:.40),b*.64,h-.065,h-.025],[-a*(hatch?.61:.31),b*.65,h-.06,h+.015],[a*.16,b*.65,h-.06,h+.01],[a*.24,b*.62,h-.055,h-.037]],"paint");
       for(const side of [-1,1]) {
         box("rocker",.047,.075,l*.65,b*side,sill+.15,0,"trim");
         box("mirror",.19,.09,.20,side*b*1.03,deck+.09,a*.43,"trim");
@@ -185,6 +189,14 @@ for (const [id,spec] of Object.entries(models)) {
         if(!sport)box("rear door grip",.024,.033,.125,side*b,deck*.855,-a*.46,"alloy");
         box("window belt",.022,.03,l*.46,side*b*.918,deck*.996,-a*.04,"alloy");
         if(suv)box("roof rail",.052,.034,l*.42,side*b*.56,h+.006,-a*.06,"trim");
+        if(hatch){
+          box("rear light pillar",.092,.24,.081,side*b*.77,deck+.105,-a*.932,"tail");
+          box("rear wheel arch trim",.043,.045,.44,side*b*.972,sill+.24,-axle,"trim");
+        }
+      }
+      if(hatch){
+        box("tailgate pull",.26,.033,.041,0,deck-.072,-a*.998,"trim");
+        box("rear wiper",.30,.019,.025,0,deck+.25,-a*.92,"rubber");
       }
       if(sport) {
         box("spoiler",w*1.01,.066,.23,0,.94,-a*.88,"trim");
@@ -231,17 +243,19 @@ function sound(name,seconds,fn) {
   return writeFile(`public/audio/${name}.wav`,data);
 }
 const sine=(t,hz)=>Math.sin(t*Math.PI*2*hz);
-const engineProfiles={ sports:[48,2,.48],motorcycle:[57,1,.62],suv:[39,2,.40],sedan:[44,2,.31],scooter:[32,1,.56],rickshaw:[27,1,.55],bus:[29,3,.60] };
+const engineProfiles={ sports:[48,2,.48],motorcycle:[57,1,.62],suv:[39,2,.40],sedan:[44,2,.31],hatchback:[42,2,.36],scooter:[32,1,.56],rickshaw:[27,1,.55],bus:[29,3,.60] };
 await Promise.all([
-  ...Object.entries(engineProfiles).map(([id,[f,order,edge]])=>sound(`engine-${id}`,1,(t,n)=>{
+  ...selected.map(([id])=>{const [f,order,edge]=engineProfiles[id];return sound(`engine-${id}`,1,(t,n)=>{
     const pulsing=.61+.28*sine(t,f)+.11*sine(t,2*f);
     return pulsing*(sine(t,f*order)*.35+sine(t,f*(order+1))*.13+sine(t,f*(order+3))*.082*edge)+n*.032*edge;
-  })),
+  });}),
+  ...(requested?[]:[
   sound("tyre",2,(t,n)=>n*(.14+.12*sine(t,9))+.082*sine(t,540)+.026*sine(t,774)),
   sound("shift",.24,(t,n)=>Math.exp(-19*t)*(n*.28+sine(t,110)*.32)),
   sound("monsoon",2,(t,n)=>n*(.30+sine(t,5)*.06)+sine(t,25)*.06+sine(t,41)*.018),
   sound("horn",.66,(t)=>Math.min(t*45,1)*Math.min((.66-t)*15,1)*(sine(t,391)*.38+sine(t,493)*.29+sine(t,782)*.06)),
   sound("ambience",3,(t,n)=>(n*.055+sine(t,43)*.026+sine(t,71)*.016)*(.74+sine(t,1)*.14)+Math.max(0,sine(t,1))*sine(t,1490)*.01),
   sound("rain",3,(t,n)=>n*(.24+sine(t,7)*.035)+sine(t,38)*.023),
+  ]),
 ]);
-console.log("Wrote seven Meshopt-compressed vehicles and original audio loops/effects.");
+console.log(`Wrote ${selected.length} Meshopt-compressed vehicle assets and engine loops.`);

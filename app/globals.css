@@ -143,6 +143,12 @@ kbd{display:inline-flex;min-width:17px;justify-content:center;align-items:center
 .mission-card strong,.mission-card small{display:block}.mission-card strong{font-size:12px}.mission-card small{font-size:9px;line-height:1.3;color:#ac9ab9;margin-top:3px}
 .mission-arrow{margin-left:auto;flex:none;color:#aa87c9}
 .data-footer{display:flex;justify-content:space-between;gap:10px;color:#887a95;font-size:9px;padding:15px 0 13px}.data-footer a:hover{color:var(--purple)}
+.data-links{display:flex;flex-wrap:wrap;gap:14px}
+.inspection-readout{position:absolute;z-index:3;top:57px;right:15px;display:grid;gap:5px;width:min(325px,calc(100% - 30px));padding:12px 14px;border:1px solid #aabfb480;border-radius:9px;background:#102022ec;color:#eff4ea;font-size:11px;line-height:1.35;box-shadow:0 8px 30px #08101370}
+.inspection-readout strong{font-size:13px}
+.inspection-key{display:flex;gap:4px 10px;flex-wrap:wrap;margin:3px 0}
+.inspection-key span,.inspection-readout label{display:flex;align-items:center;gap:5px}
+.inspection-key i{display:block;width:7px;height:7px;border-radius:2px}
 .touch-controls{display:none}
 .overlay-window{z-index:90;max-width:calc(100vw - 26px);max-height:calc(100dvh - 26px);padding:0;border:1px solid #735789;border-radius:13px;color:var(--text);background:#1b1525;box-shadow:0 22px 100px #090510d9;width:510px}
 .overlay-window.wide{width:990px}

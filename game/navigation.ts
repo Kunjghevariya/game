@@ -1,7 +1,7 @@
 import { dataRoot, type Landmark, type Point, type Road } from "./geo";
 import type { ActiveMission, MissionKind } from "./store";
 
-type Node = {p:Point; edges:Edge[]};
+type Node = {p:Point; y:number; edges:Edge[]};
 type Edge = {to:number; weight:number};
 type QueueItem = [number,number];
 
@@ -28,17 +28,19 @@ class MinQueue {
   get size(){return this.heap.length;}
 }
 export const distance=(a:Point,b:Point)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
-const nodeId=(x:number,z:number,y:number)=>`${Math.round(x*.72)},${Math.round(z*.72)},${Math.round(y*.42)}`;
+const nodeId=(x:number,z:number)=>`${Math.round(x*.72)},${Math.round(z*.72)}`;
 export class RoadNetwork {
   private nodes:Node[]=[];
   private spatial=new Map<string,number[]>();
   constructor(roads:Road[]) {
-    const ids=new Map<string,number>();
+    const ids=new Map<string,number[]>();
     const endpoints=(x:number,z:number,y:number)=>{
-      const key=nodeId(x,z,y),current=ids.get(key);
+      const key=nodeId(x,z), matches=ids.get(key)??[];
+      const current=matches.find(index=>Math.abs(this.nodes[index].y-y)<=.42);
       if(current!==undefined)return current;
       const index=this.nodes.length;
-      this.nodes.push({p:[x,z],edges:[]});ids.set(key,index);
+      this.nodes.push({p:[x,z],y,edges:[]});
+      matches.push(index);ids.set(key,matches);
       const cell=`${Math.floor(x/96)},${Math.floor(z/96)}`;
       const bucket=this.spatial.get(cell)??[];
       if(!bucket.length)this.spatial.set(cell,bucket);
@@ -46,29 +48,30 @@ export class RoadNetwork {
       return index;
     };
     for(const road of roads) {
-      const [x,z,xx,zz,,y,yy,rank,oneway]=road;
+      const [x,z,xx,zz,width,y,yy,rank,oneway]=road;
       if(rank<0)continue;
       const a=endpoints(x,z,y), b=endpoints(xx,zz,yy);
       if(a===b)continue;
-      const weight=Math.hypot(x-xx,z-zz)*(1+(4-Math.min(4,rank))*.10);
+      const weight=Math.hypot(x-xx,z-zz)*(1+(4-Math.min(4,rank))*.10+Math.max(0,6-width)*.12);
       this.nodes[a].edges.push({to:b,weight});
       if(oneway!==1)this.nodes[b].edges.push({to:a,weight});
     }
   }
-  private nearest(point:Point,radius:number) {
+  private nearest(point:Point,radius:number,elevation?:number) {
     const [x,z]=point, cx=Math.floor(x/96),cz=Math.floor(z/96), entries:QueueItem[]=[];
     const extent=Math.ceil(radius/96);
     for(let i=-extent;i<=extent;i++)for(let j=-extent;j<=extent;j++){
       const cell=this.spatial.get(`${cx+i},${cz+j}`)??[];
       for(const idx of cell){
         const d=distance(point,this.nodes[idx].p);
-        if(d<=radius)entries.push([idx,d]);
+        const vertical=elevation===undefined?0:Math.abs(this.nodes[idx].y-elevation);
+        if(d<=radius&&vertical<=1.6)entries.push([idx,d+vertical*3]);
       }
     }
     return entries.sort((a,b)=>a[1]-b[1]).slice(0,9);
   }
-  route(from:Point,to:Point):Point[]|null {
-    const starts=this.nearest(from,115), targets=this.nearest(to,155);
+  route(from:Point,to:Point,elevation?:number):Point[]|null {
+    const starts=this.nearest(from,115,elevation), targets=this.nearest(to,155);
     if(!starts.length||!targets.length)return null;
     const endDistances=new Map(targets),n=this.nodes.length;
     const score=new Float64Array(n).fill(Infinity), prev=new Int32Array(n).fill(-1),done=new Uint8Array(n);

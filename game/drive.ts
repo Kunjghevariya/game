@@ -8,10 +8,10 @@ type Input = {
 
 const ratios=[.195,.335,.49,.665,.835,1];
 const realisticRatios:Record<string,number[]>={
-  sedan:[.208,.365,.55,.76,1], rickshaw:[.24,.42,.68,1],
+  sedan:[.208,.365,.55,.76,1], hatchback:[.22,.38,.57,.78,1], rickshaw:[.24,.42,.68,1],
   suv:[.18,.33,.51,.68,.84,1], bus:[.16,.28,.43,.62,.82,1],
 };
-const brakingByClass:Record<string,number>={sports:8.65,suv:7.9,sedan:8.1,motorcycle:7.8,scooter:6.9,rickshaw:6.45,bus:6.15};
+const brakingByClass:Record<string,number>={sports:8.65,suv:7.9,sedan:8.1,hatchback:7.95,motorcycle:7.8,scooter:6.9,rickshaw:6.45,bus:6.15};
 const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
 const blend=(current:number,target:number,rate:number,dt:number)=>current+(target-current)*(1-Math.exp(-rate*dt));
 
@@ -50,7 +50,8 @@ export function advanceDrive(state:Drivetrain,spec:VehicleLimits,input:Input) {
   const powerBand=.89+.19*Math.sin(Math.PI*engineRatio);
   const drivability=.56+clamp(input.condition,0,100)*.0044;
   const calibration=input.realistic?.77:1;
-  const traction=grounded&&!failsafe?direction*spec.power*calibration*engineDemand*(gear<0?.57:1)*powerBand
+  const parkingGrip=input.realistic&&handbrake?clamp((Math.abs(forward)-.32)/1.2,0,1):1;
+  const traction=grounded&&!failsafe?direction*spec.power*calibration*engineDemand*parkingGrip*(gear<0?.57:1)*powerBand
     *Math.max(.04,1-(engineRatio*.86)**3)*drivability*(shiftTime>0?.38:1):0;
   const roadGrip=clamp(input.grip,.37,1);
   const lateralGrip=roadGrip*(handbrake?(bike?.55:.31):1);

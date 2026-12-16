@@ -21,7 +21,8 @@ export async function setDestination(destination:Landmark|null, quiet=false) {
   useGame.setState({destination,route:[]});
   if(!destination)return;
   try {
-    const route=await routeTo(useGame.getState().point,destination.point);
+    const {point,mode,altitude}=useGame.getState();
+    const route=await routeTo(point,destination.point,mode==="drone"?undefined:Math.max(0,altitude-.6));
     if(request!==routeRequest)return;
     useGame.setState({route:route??[]});
     if(!route)announce("No connected road route. Destination marked on the map.");

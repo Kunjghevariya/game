@@ -6,7 +6,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type CSSPropert
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, AudioLines, Camera, CarFront, Check,
   ChevronRight, CloudFog, CloudRain, Compass, Crosshair, Drone, Flag, Footprints, Gamepad2, Flashlight, Fuel, Menu, Wrench, CornerUpLeft, CornerUpRight,
-  Map, MapPin, Maximize, Minimize, Navigation, Package, Pause, Play, RotateCcw, Search,
+  Layers, Map, MapPin, Maximize, Minimize, Navigation, Package, Pause, Play, RotateCcw, Search,
   Settings, Sun, Timer, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkLoader } from "@/game/chunks";
@@ -29,6 +29,7 @@ import { audioChannels, channelDefaults } from "@/game/audio-model";
 
 import { loadBusinessDirectory, loadPilot, matchingBusinesses, type BusinessDirectory } from "@/game/pilot";
 import { PilotPanel } from "./PilotPanel";
+import { RoadInspectionReadout } from "./RoadInspection";
 
 const CloudSave = dynamic(() => import("./CloudSave"), { ssr:false });
 const emptyPlaces: Landmark[]=[];
@@ -187,6 +188,7 @@ function GameViewport({city,loader,error}: {city?:City;loader?:ChunkLoader;error
   const t=useLocale();
   const world=useRef<HTMLDivElement>(null);
   const photo=useGame(s=>s.photo),site=useGame(s=>s.nearService),interior=useGame(s=>s.interior);
+  const inspection=useGame(s=>s.roadInspection);
   const [fullscreen,setFullscreen]=useState(false);
   const ready=useGame(s=>s.ready), paused=useGame(s=>s.paused),mode=useGame(s=>s.mode),camera=useGame(s=>s.camera),notice=useGame(s=>s.notice);
   const viewTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
@@ -223,8 +225,10 @@ function GameViewport({city,loader,error}: {city?:City;loader?:ChunkLoader;error
       <ModeTool label={mode==="drone"?"Land drone (F)":"Fly drone (F)"} active={mode==="drone"} click={()=>{if(!paused)toggleDrone();}}><Drone size={18}/></ModeTool>
       <ModeTool label="Change camera (C)" click={cycleCamera}><Camera size={17}/></ModeTool>
       <ModeTool label="Photo mode" click={()=>setPhoto(true)}><Crosshair size={17}/></ModeTool>
+      <button type="button" className={`icon-button ${inspection?"tool-active":""}`} aria-label="Data quality overlay" title="Data quality overlay" aria-pressed={inspection} onClick={event=>{useGame.setState({roadInspection:!inspection});event.currentTarget.blur();}}><Layers size={17}/></button>
       <ModeTool label={fullscreen?"Leave fullscreen":"Fullscreen"} click={()=>void toggleFullscreen()}>{fullscreen?<Minimize size={17}/>:<Maximize size={17}/>}</ModeTool>
     </div>
+    {inspection&&ready&&loader&&<RoadInspectionReadout loader={loader}/>}
     {viewLabel&&<div className="camera-toast">{viewLabel}</div>}
     {notice&&<div className="notice" role="status">{notice}</div>}
     {city&&ready&&<div className="mini-wrap">
@@ -435,7 +439,7 @@ export default function Simulator() {
         <Garage section={garageTab}/>
       </div>
       {(!realLife||garageTab==="activities")&&<MissionCards places={places}/>}
-      <footer className="data-footer"><a href="/capture">{t("Capture workspace")}</a><span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a> · <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://overturemaps.org/" target="_blank" rel="noreferrer">Overture Maps</a></span></footer>
+      <footer className="data-footer"><div className="data-links"><a href="/capture">{t("Capture workspace")}</a><a href="/coverage">Data coverage</a></div><span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a> · <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://overturemaps.org/" target="_blank" rel="noreferrer">Overture Maps</a></span></footer>
     </main>
     <Overlay city={city} places={places}/>
   </>;

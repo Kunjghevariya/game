@@ -9,6 +9,7 @@ import { followCourse } from "./soak-course.mjs";
 const url=process.env.SOAK_URL||"http://localhost:3144";
 const seconds=Number(process.env.SOAK_SECONDS||1800);
 const shuttle=process.env.SOAK_SHUTTLE==="1";
+const residentialShuttle=shuttle&&process.env.SOAK_RESIDENTIAL==="1";
 const tour=process.env.SOAK_TOUR==="1";
 const arterial=process.env.SOAK_ARTERIAL==="1";
 const allowRestart=process.env.SOAK_RESTART_STALLED==="1";
@@ -201,19 +202,23 @@ try{
     report.bridgeStart=[position.x,position.z];
   }
   let p=await readState(),edge=closest(p);
-  const lanes=tour?tourNetwork(roads):[];
-  const clearance=tour?tourClearance(JSON.parse(readFileSync("public/data/city.json","utf8")),
+  const lanes=tour||residentialShuttle?tourNetwork(roads):[];
+  const city=JSON.parse(readFileSync("public/data/city.json","utf8"));
+  const clearance=tour||residentialShuttle?tourClearance(city,
     cell=>JSON.parse(readFileSync(`public/data/chunks/${cell}.json`,"utf8"))):undefined;
-  const goals=arterial?[{label:"West-bank bridge approach",x:-1070,z:-550},{label:"North Tapi corridor",x:-500,z:-950},
-    {label:"North-west Surat corridor",x:allowRestart?-880:-1120,z:allowRestart?-1200:-1240},{label:"Adajan north corridor",x:-1880,z:-1100},{label:"Nanpura approach",x:-20,z:120}]:[{label:"Gopipura corridor",x:313,z:295},{label:"Salabatpura corridor",x:1580,z:130},
-    {label:"South Surat corridor",x:705,z:1165},{label:"Athwa approach",x:-492,z:879},{label:"Nanpura",x:-503,z:184}];
+  const goals=arterial?[{label:"Central Surat arterial approach",x:-20,z:120},{label:"West-bank bridge approach",x:-1070,z:-550},{label:"North Tapi corridor",x:-500,z:-950},
+    {label:"North-west Surat corridor",x:allowRestart?-880:-1120,z:allowRestart?-1200:-1240},{label:"Adajan north corridor",x:-1880,z:-1100},{label:"Nanpura approach",x:-20,z:120}]:[
+    {label:"Old-city residential approach",x:180,z:135},{label:"Nanpura",x:-503,z:184},{label:"Central Surat connecting street",x:-20,z:120}];
   // This separate test route bypasses the overlapping inferred ramp around
   // 21.194 N, 72.799 E; it does not subtract roads from the playable city.
-  const banned=new Set(arterial?[50379,51118,50380]:[]);
+  const ramp={x:(72.799-city.origin[0])*city.scale[0],z:(city.origin[1]-21.194)*city.scale[1]};
+  const rampExclusions=arterial?lanes.filter(lane=>lane.road[4]<10&&Math.max(lane.from.y,lane.to.y)>.25&&
+    Math.min(dist(lane.from,ramp),dist(lane.to,ramp))<38).map(lane=>lane.id):[];
+  const banned=new Set(rampExclusions);
   const follow={index:0};
   function plan(goal){
     for(const minimum of arterial?[2,1,0]:[0]){
-      const candidate=tourPath(lanes,p,goal,banned,clearance,minimum);
+      const candidate=tourPath(lanes,p,goal,banned,clearance,minimum,true);
       if(candidate)return candidate;
     }
     return null;
@@ -227,18 +232,23 @@ try{
       const candidate=plan(goals[next]);
       if(candidate){destination=next;detour=null;return candidate;}
     }
-    if(arterial)for(const metres of [370,230,145])for(const delta of [0,.65,-.65,1.3,-1.3,2.1,-2.1]){
+    for(const metres of [370,230,145])for(const delta of [0,.65,-.65,1.3,-1.3,2.1,-2.1]){
       const goal={x:p.x+Math.sin(p.yaw+delta)*metres,z:p.z+Math.cos(p.yaw+delta)*metres};
       const candidate=plan(goal);
       if(candidate&&candidate.length>120){detour=goal;return candidate;}
     }
     return null;
   }
-  if(tour&&!route)throw Error("The mapped tour could not reach its first destination");
-  if(route)console.log(JSON.stringify({route:route.length,goal:goals[0],end:route.end.id}));
+  if(tour&&!route)route=alternateGoal();
+  if(tour&&!route)throw Error("The mapped tour could not reach a destination from the simulator start");
+  if(route)console.log(JSON.stringify({route:route.length,goal:detour??goals[destination],end:route.end.id}));
   const course={index:0,reverse:false,legs:0};
-  const path=shuttle&&edge?surveyedCourse(p,edge):null;
-  if(path)report.course={distance:path.at(-1).d,start:[path[0].x,path[0].z],end:[path.at(-1).x,path.at(-1).z]};
+  const residentialPath=residentialShuttle?tourPath(lanes,p,{x:313,z:295},new Set(),clearance)?.points.filter(point=>point.d<470):undefined;
+  if(residentialShuttle&&(!residentialPath?.length||!residentialPath.some(point=>point.width<8)))throw Error("No validated residential approach with narrow segments");
+  const path=residentialPath??(shuttle&&edge?surveyedCourse(p,edge):null);
+  if(path)report.course={layout:residentialPath?"Nanpura residential approach":"arterial",
+    narrowMeters:residentialPath?residentialPath.reduce((sum,point,i)=>sum+(i&&point.width<8?point.d-residentialPath[i-1].d:0),0):null,
+    distance:path.at(-1).d,start:[path[0].x,path[0].z],end:[path.at(-1).x,path.at(-1).z]};
   let recovery=0, stalled=0, move=0, resetCooldown=0;
   let lastProgress={...p}, progressAt=performance.now();
   const origin={...p};
@@ -261,7 +271,7 @@ try{
     report.resets++;
     report.tour.restarts.push({reason,from,to:[p.x,p.z],seconds:Math.round(activeSeconds(performance.now()))});
     console.log(JSON.stringify({restart:report.tour.restarts.at(-1)}));
-    banned.clear();for(const id of (arterial?[50379,51118,50380]:[]))banned.add(id);
+    banned.clear();for(const id of rampExclusions)banned.add(id);
     destination=report.resets%2===1?1:0;
     detour=null;route=plan(goals[destination])??alternateGoal();
     if(!route){destination=0;route=plan(goals[0]);}
@@ -337,7 +347,7 @@ try{
         }
         resetCooldown=performance.now()+1_500;
         report.recoveries++;
-        report.tour.recoveries.push({x:p.x,z:p.z,yaw:p.yaw,reason:"Looked for a connected lane using gamepad recovery"});
+        report.tour.recoveries.push({seconds:activeSeconds(now),x:p.x,z:p.z,y:p.y,yaw:p.yaw,reason:"Looked for a connected lane using gamepad recovery"});
         progressAt=performance.now();lastProgress={...p};follow.index=0;follow.escapeBias=0;follow.passingUntil=0;
         control=[0,0,0,true];
       }
@@ -363,7 +373,7 @@ try{
         follow.index=0;follow.passingUntil=0;follow.escapeBias=0;progressAt=now;
         console.log(JSON.stringify({reached,at:[p.x,p.z],route:route?.length,goal:goals[destination]}));
       }else if(now-progressAt>(turn.leader?28_000:18_000)){
-        const obstruction={x:p.x,z:p.z,edge:turn.edge,offset:turn.offset,remaining:turn.remaining,yaw:p.yaw,leader:turn.leader??null,passing:turn.passing,gear:p.gear,nearby:p.traffic};
+        const obstruction={seconds:activeSeconds(now),x:p.x,z:p.z,y:p.y,edge:turn.edge,offset:turn.offset,remaining:turn.remaining,yaw:p.yaw,leader:turn.leader??null,passing:turn.passing,gear:p.gear,nearby:p.traffic};
         report.recoveries++; report.tour.recoveries.push(obstruction);
         console.log(JSON.stringify({obstruction}));
         await readState([0,0,0,true]); await page.waitForTimeout(300);
@@ -390,7 +400,7 @@ try{
         progressAt=now;
         console.log(JSON.stringify({courseLeg:course.legs,at:[Math.round(p.x),Math.round(p.z)]}));
       }
-      if(now-progressAt>20_000){
+      if(now-progressAt>(report.traffic?60_000:20_000)){
         report.actualSeconds=activeSeconds(now);
         report.sectors=[...cells];
         report.stall={player:p,index:course.index,reverse:course.reverse,control};

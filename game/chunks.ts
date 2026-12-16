@@ -63,6 +63,9 @@ export class ChunkLoader {
       y<Math.max(2.8,height)&&insidePolygon(x,z,rings)));
   }
   here(x: number,z: number) { return this.cache.get(chunkAt(x,z,this.city.chunkSize))?.chunk; }
+  loadedNearby(x:number,z:number){
+    return this.nearby(x,z,1).flatMap(id=>this.cache.get(id)?.chunk??[]);
+  }
   waterDistance(x:number,z:number,limit=90){
     let nearest=limit;
     for(const id of this.nearby(x,z,1))for(const polygon of this.cache.get(id)?.chunk?.w??[]){

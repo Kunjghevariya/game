@@ -67,7 +67,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
   const liftAxis=useMemo(()=>new T.Vector3(0,1,0),[]);
   const quat=useMemo(()=>new T.Quaternion(),[]);
   const beam=useRef<T.SpotLight>(null), lightTarget=useRef<T.Object3D>(null);
-  const turnLeft=useRef<T.Mesh>(null),turnRight=useRef<T.Mesh>(null),brakeLights=useRef<T.Group>(null);
+  const turnLeft=useRef<T.Mesh>(null),turnRight=useRef<T.Mesh>(null),brakeLights=useRef<T.Group>(null),reverseLights=useRef<T.Group>(null);
   const {camera,gl}=useThree();
   const {world,rapier}=useRapier();
   const [x,z,heading]=city.spawn;
@@ -448,6 +448,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
     if(turnLeft.current)turnLeft.current.visible=game.indicator===-1&&blink;
     if(turnRight.current)turnRight.current.visible=game.indicator===1&&blink;
     if(brakeLights.current)brakeLights.current.visible=mode==="drive"&&s.braking;
+    if(reverseLights.current)reverseLights.current.visible=mode==="drive"&&s.engine.gear===-1;
 
     const desired=position.clone(), focus=position.clone();
     if(game.photo){
@@ -535,6 +536,11 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
               <boxGeometry args={[spec.width*.20,.068,.042]}/><meshBasicMaterial color="#ff1a31"/>
             </mesh>)}
           </group>
+          {!bike&&<group ref={reverseLights} visible={false}>
+            {[-1,1].map(side=><mesh key={side} position={[side*spec.width*.18,spec.height*.37,-spec.length*.517]}>
+              <boxGeometry args={[spec.width*.083,.047,.026]}/><meshBasicMaterial color="#eaf1ff" toneMapped={false}/>
+            </mesh>)}
+          </group>}
           {[[-1,turnLeft],[1,turnRight]].map(([side,ref])=><mesh key={Number(side)} ref={ref as typeof turnLeft} visible={false} position={[Number(side)*spec.width*.43,spec.height*.44,-spec.length*.503]}>
             <boxGeometry args={[.12,.065,.04]}/><meshBasicMaterial color="#ff9c31"/>
           </mesh>)}

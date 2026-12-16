@@ -40,9 +40,16 @@ export function followCourse(path,position,course){
   const desired=Math.atan2(x-position.x,z-position.z)+(back?Math.PI:0);
   const angle=radians(desired-position.yaw);
   const steer=clamp(angle*1.78,-1,1)*(back?-1:1);
-  const target=Math.min(back?19:32,Math.max(5,remaining*1.58),Math.abs(angle)>.50?13:36);
+  const fx=Math.sin(position.yaw)*(back?-1:1),fz=Math.cos(position.yaw)*(back?-1:1);
+  let trafficLimit=Infinity;
+  for(const car of position.traffic??[]){
+    if(Math.abs(car.y-(position.y??0))>1.6)continue;
+    const dx=car.x-position.x,dz=car.z-position.z, ahead=dx*fx+dz*fz;
+    if(ahead>0&&ahead<24&&Math.abs(dx*fz-dz*fx)<1.8)trafficLimit=Math.min(trafficLimit,Math.max(0,(ahead-6.2)*2.35));
+  }
+  const target=Math.min(trafficLimit,back?19:32,Math.max(5,remaining*1.58),Math.abs(angle)>.50?13:36);
   const drive=position.speed<target?clamp((target-position.speed)*.11,.19,.68):0;
   // The service pedal selects reverse at low speed. Separate braking from direction changes.
-  if(position.speed>target+4)return [steer,0,0,true];
+  if(target<1||position.speed>target+4)return [steer,0,0,true];
   return back?[steer,0,drive,false]:[steer,drive,0,false];
 }

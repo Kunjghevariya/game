@@ -16,6 +16,7 @@ export function cockpitEye(spec:Vehicle){
 
 export function Cockpit({spec,steering}:{spec:Vehicle;steering:RefObject<{steerAngle:number}>}){
   const quality=useGame(s=>s.quality);
+  const reversing=useGame(s=>s.gear==="R");
   const {gl,scene}=useThree();
   const mirror=useRef<T.Mesh>(null),wheel=useRef<T.Group>(null),wiper=useRef<T.Group>(null);
   const eye=cockpitEye(spec),bike=spec.id==="motorcycle"||spec.id==="scooter";
@@ -30,7 +31,7 @@ export function Cockpit({spec,steering}:{spec:Vehicle;steering:RefObject<{steerA
     return {c,ctx:c.getContext("2d")!,texture,text:""};
   },[]);
   useEffect(()=>()=>{rear.target.dispose();display.texture.dispose();},[rear,display]);
-  const rearView=!bike&&(quality==="High"||quality==="Ultra");
+  const rearView=!bike&&(quality==="High"||quality==="Ultra"||quality==="Medium"&&reversing);
   useFrame(({clock})=>{
     const state=useGame.getState();
     if(wheel.current)wheel.current.rotation.z=steering.current.steerAngle*(bike?.34:2.6);

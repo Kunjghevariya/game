@@ -277,7 +277,7 @@ test("optional weather applies a requested monsoon snapshot and standard gamepad
   });
 });
 
-test("all seven vehicle assets load and move under their own power",async({page})=>{
+test("all eight vehicle assets load and move under their own power",async({page})=>{
   const faults:string[]=[];
   const requested=new Set<string>();
   page.on("pageerror",e=>faults.push(e.message));
@@ -287,7 +287,7 @@ test("all seven vehicle assets load and move under their own power",async({page}
   await boot(page);
   for(const [name,id] of [
     ["Pulse GT","sports"],["Apex 900","motorcycle"],["Terra X","suv"],["Metro S","sedan"],
-    ["Tempo","scooter"],["Surat Auto","rickshaw"],["Tapi Transit","bus"],
+    ["Metro H","hatchback"],["Tempo","scooter"],["Surat Auto","rickshaw"],["Tapi Transit","bus"],
   ]){
     const card=page.getByRole("button",{name:new RegExp(`^Select ${name},`)});
     await card.click();

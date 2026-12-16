@@ -2,13 +2,14 @@
 
 import { useFrame, useThree } from "@react-three/fiber";
 import { RigidBody, useRapier } from "@react-three/rapier";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as T from "three";
 import { type ChunkLoader } from "@/game/chunks";
 import { chunkAt, insidePolygon, projectOnRoad, type Chunk, type City, type Point, type Road } from "@/game/geo";
 import { gableFaces, gablePoints, mappedGable, type Gable } from "@/game/mapped-roof";
 import { CollisionGeometry } from "@/game/collision";
 import { medianClear, exposedBridgeEdge, overheadRoadAt, roadInHeightRange, sameLevelRoadAt, speedBreaker } from "@/game/road-detail";
+import { RoadInspectionLines } from "./RoadInspection";
 import { presets, useGame } from "@/game/store";
 import { hdrEnvironments, randomFor as rng, streetArt } from "./WorldArt";
 import { ReconstructedStreets } from "./Reconstruction";
@@ -340,6 +341,7 @@ const Sector=memo(function Sector({id,data,detail,collision,loader,art,shadows,r
 
 export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader;onSectors:(sectors:Chunk[])=>void}) {
   const quality=useGame(s=>s.quality);
+  const roadInspection=useGame(s=>s.roadInspection);
   const route=useGame(s=>s.route), pilot=useGame(s=>s.pilot), realLife=useGame(s=>s.realLife);
   const footprints=useGame(s=>s.captureFootprints);
   const skip=useMemo(()=>new Set(realLife?Object.values(footprints).flat():[]),[footprints,realLife]);
@@ -452,7 +454,10 @@ export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader
       const [x,z]=id.split("_").map(Number);
       const [a,b]=cell.split("_").map(Number);
       const cells=Math.max(Math.abs(a-x),Math.abs(b-z));
-      return <Sector key={id} id={id} data={data} loader={loader} detail={cells<=1 || quality==="Ultra"} collision={cells<=1} realLife={realLife} trees={trees.get(id)??noTrees} metadata={metadata} skip={skip} network={networks.get(id)??noRoadContext} art={art} shadows={preset.shadows>0&&cells<=1}/>;
+      return <Fragment key={id}>
+        <Sector id={id} data={data} loader={loader} detail={cells<=1 || quality==="Ultra"} collision={cells<=1} realLife={realLife} trees={trees.get(id)??noTrees} metadata={metadata} skip={skip} network={networks.get(id)??noRoadContext} art={art} shadows={preset.shadows>0&&cells<=1}/>
+        {roadInspection&&cells<=1&&<RoadInspectionLines city={city} chunk={data}/>}
+      </Fragment>;
     })}
   </>;
 }

@@ -25,3 +25,13 @@ test("the shuttle recognizes an overshot endpoint without steering out of the ma
   assert.deepEqual(followCourse(path,{x:2,z:119,yaw:.51,speed:0},course),[0,0,0,true]);
   assert.equal(course.reverse,true);
 });
+
+test("a car in the path of a reversing shuttle holds it without changing direction",()=>{
+  const course={index:3,reverse:true,legs:1};
+  const sample={x:0,z:57,yaw:0,y:0,speed:0,traffic:[{x:0,z:52,y:.5}]};
+  const blocked=followCourse(path,sample,course);
+  assert.ok(Math.abs(blocked[0])<1e-6);
+  assert.deepEqual(blocked.slice(1),[0,0,true]);
+  assert.equal(course.reverse,true);
+  assert.ok(followCourse(path,{...sample,traffic:[{x:0,z:52,y:4}]},course)[2]>0);
+});
