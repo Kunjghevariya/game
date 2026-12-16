@@ -226,6 +226,7 @@ try{
   let p=await readState(),edge=closest(p);
   const initialResetVersion=p.resetVersion,initialVehicleRecoveryVersion=p.vehicleRecoveryVersion,initialWatchdogStops=p.watchdogStops;
   if(!Number.isFinite(initialResetVersion)||!Number.isFinite(initialVehicleRecoveryVersion))throw Error("Recovery counters are unavailable in this build");
+  if(p.gear===undefined)throw Error("The simulator is outside driving mode at the start of the route");
   report.automaticRecoveries=0;
   const lanes=tour||residentialShuttle?tourNetwork(roads):[];
   const city=JSON.parse(readFileSync("public/data/city.json","utf8"));
@@ -234,7 +235,8 @@ try{
   const goals=arterial?[{label:"Northbound arterial",x:-37,z:-214},{label:"Central eastbound connector",x:214,z:-268},
     {label:"Southbound arterial",x:-245,z:370},{label:"Surat Castle approach",x:280,z:-692},
     {label:"Eastern connector",x:580,z:90},{label:"Nanpura approach",x:-503,z:184}]:[
-    {label:"Old-city residential approach",x:180,z:135},{label:"Nanpura",x:-503,z:184},{label:"Central Surat connecting street",x:-20,z:120}];
+    {label:"Old-city residential approach",x:180,z:135},{label:"Nanpura",x:-503,z:184},
+    {label:"Central Surat connecting street",x:-20,z:120},{label:"Eastern residential streets",x:455,z:325}];
   // This separate test route bypasses the overlapping inferred ramp around
   // 21.194 N, 72.799 E; it does not subtract roads from the playable city.
   const ramp={x:(72.799-city.origin[0])*city.scale[0],z:(city.origin[1]-21.194)*city.scale[1]};
@@ -329,6 +331,14 @@ try{
       await page.evaluate(()=>{window.suratSoak.frames.length=0;window.suratSoak.draws.length=0;});
     }
     stateAt=now;
+    if(p.gear===undefined){
+      report.actualSeconds=activeSeconds(now);
+      report.wallSeconds=(now-start)/1000;
+      report.sectors=[...cells];
+      report.modeExit={position:[p.x,p.z,p.y],notice:p.notice,reason:"The simulator left driving mode"};
+      await writeFile(out,JSON.stringify(report,null,2)+"\n");
+      throw new Error(report.modeExit.reason);
+    }
     if(activeSeconds(now)>=seconds)break;
     const elapsed=gap>8000?0:Math.min(.4,gap/1000);
     const movement=dist(p,previous);
@@ -416,13 +426,13 @@ try{
         follow.index=0;follow.passingUntil=0;progressAt=now;
         console.log(JSON.stringify({reached,at:[p.x,p.z],route:route?.length,goal:goals[destination]}));
       }else if(now-progressAt>(turn.leader?28_000:18_000)){
-        const obstruction={seconds:activeSeconds(now),x:p.x,z:p.z,y:p.y,edge:turn.edge,offset:turn.offset,remaining:turn.remaining,yaw:p.yaw,leader:turn.leader??null,passing:turn.passing,gear:p.gear,nearby:p.traffic};
+        const obstruction={seconds:activeSeconds(now),x:p.x,z:p.z,y:p.y,edge:turn.edge,offset:turn.offset,remaining:turn.remaining,yaw:p.yaw,leader:turn.leader??null,passing:turn.passing,gear:p.gear,notice:p.notice,nearby:p.traffic};
         report.recoveries++; report.tour.recoveries.push(obstruction);
         console.log(JSON.stringify({obstruction}));
         await driveFor([0,0,0,true],300);
         if(process.env.SOAK_CAPTURE&&report.recoveries===1)await page.screenshot({path:process.env.SOAK_CAPTURE});
         const direction=report.recoveries%3===1?.64:report.recoveries%3===2?-.64:0;
-        await driveFor([arterial?0:direction,0,.73],arterial?3400:2200);
+        await driveFor([arterial&&report.recoveries%3===1?0:direction,0,.73],arterial?3400:2200);
         await driveFor([0,0,0,true],260);
         p=await readState();
         if(report.recoveries%2===0)banned.add(turn.edge);

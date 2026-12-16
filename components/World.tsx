@@ -131,7 +131,7 @@ function buildChunk(data:Chunk,near:boolean,realLife:boolean,trees:Point[], meta
   });
   const treeSpots=new Set<string>();
   const tree=(x:number,z:number,random:()=>number,small=false,mapped=false)=>{
-    if(!mapped&&trees.some(point=>Math.hypot(x-point[0],z-point[1])<4))return;
+    if(!mapped&&(trees.some(point=>Math.hypot(x-point[0],z-point[1])<4)||sameLevelRoadAt(x,z,0,network)))return;
     const id=`${Math.round(x/8)}_${Math.round(z/8)}`;
     if(treeSpots.has(id)||buildingBoxes.some(([x0,z0,x1,z1])=>x>=x0&&x<=x1&&z>=z0&&z<=z1)||data.w.some(w=>insidePolygon(x,z,w)))return;
     treeSpots.add(id);

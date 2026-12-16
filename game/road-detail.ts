@@ -22,16 +22,18 @@ export function roadSlice(road:Road,from:number,to:number):Road {
     y+(yy-y)*from,y+(yy-y)*to,rank,direction];
 }
 
-export function roadInHeightRange(x:number,z:number,minimum:number,maximum:number,roads:Road[],exclude:Road){
+export function roadInHeightRange(x:number,z:number,minimum:number,maximum:number,roads:Road[],exclude?:Road){
   return roads.some(road=>{
     if(road===exclude||road[7]<0)return false;
     if(maximum<Math.min(road[5],road[6])||minimum>Math.max(road[5],road[6]))return false;
+    const [x0,z0,x1,z1,width]=road,margin=width*.5+.27;
+    if(x<Math.min(x0,x1)-margin||x>Math.max(x0,x1)+margin||z<Math.min(z0,z1)-margin||z>Math.max(z0,z1)+margin)return false;
     const hit=projectOnRoad(x,z,road);
-    return hit.y>=minimum&&hit.y<=maximum&&hit.distance<road[4]*.5+.27;
+    return hit.y>=minimum&&hit.y<=maximum&&hit.distance<margin;
   });
 }
 
-export function sameLevelRoadAt(x:number,z:number,y:number,roads:Road[],exclude:Road){
+export function sameLevelRoadAt(x:number,z:number,y:number,roads:Road[],exclude?:Road){
   return roadInHeightRange(x,z,y-.58,y+.58,roads,exclude);
 }
 

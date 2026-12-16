@@ -4,7 +4,9 @@
 
 The production build generated `/`, `/capture` and `/coverage`. TypeScript completed without errors. The unit suite passed 69 checks, including the building sweep for all eight vehicles, level-separated routing, the holding brake, road clearance and terrain encoding. All 25 Playwright checks passed in installed Chrome on the Apple M3 with the endurance browsers closed. The suite exercised all eight vehicle models under power, a mission, walking, drone flight, camera modes, weather, the map and GPS, the diagnostics overlay, audio and 390-pixel touch controls.
 
-An earlier browser run overlapped two endurance sessions and timed out waiting for gameplay readiness. The full suite passed in isolation. A later concurrent check encountered `ENOSPC` while writing its result. The three V5-specific checks passed after the endurance browsers closed and disposable builds were removed. Android Debug Bridge reported no connected Android phone. The Mac had no Xcode device enumeration utility. The touch evidence comes from browser emulation.
+An earlier browser run overlapped two endurance sessions and timed out waiting for gameplay readiness. The full suite passed in isolation. A later concurrent check encountered `ENOSPC` while writing its result. The three V5-specific checks passed after the endurance browsers closed and disposable builds were removed.
+
+The physical Vivo I2012 running Android 14 opened the production build in Chrome 159 over USB forwarding. The Adreno 650 rendered the scene on Low. In a two-second touch-accelerator sample, the sports car moved 16.4 m and reached 49 km/h. The sample averaged 56.8 FPS with a 33.4 ms p95. The speed and gear remained visible above the touch controls after the layout fix. The 392 px viewport had no horizontal overflow. This sample covers Android startup, rendering and acceleration. [Device screenshot](evidence/physical-android.png) · [Device telemetry](evidence/physical-android.json)
 
 See [the audit](AUDIT.md) for the preserved baseline, [the inventory](IMAGERY-COVERAGE.md) for verified counts and [the road audit](ROAD-GEOMETRY.md) for the V4 incident review.
 
@@ -55,9 +57,13 @@ Simulated traffic can yield within the mapped road width. Its movement uses a Ra
 
 The first retry overlapped Homebrew activity and logged 94.4 seconds of host pauses. The second got past that position and stalled beside a stationary oncoming queue on a 6.8 m mapped street. The screenshot and traffic telemetry document the queue. They leave the exact cause of the failed reverse manoeuvre unverified. The runs used the Apple M3 Metal renderer and retained normal traffic and pedestrians. [Initial retry](evidence/arterial-v5-initial-interrupted.json) · [Input-expiry retry](evidence/arterial-v5-watchdog-interrupted.json) · [Queue screenshot](evidence/arterial-v5-queue.png)
 
+An arterial reroute reached two area waypoints and covered 1.318 km over 272.6 active seconds. It stopped at the same point after repeated reverses. The deterministic scenery calculation located a generated tree 2.20 m ahead of the stopped car, 2.43 m from the middle of a 9 m carriageway. Procedural trees now check adjacent roads at their level before generating a trunk. The road extract and surveyed tree locations retain their original coordinates. [Arterial obstruction trace](evidence/arterial-v5-roadside-tree-interrupted.json)
+
+The residential retry reached three distinct area waypoints across eight visited sectors. The first logged mode change was at 973.6 active seconds, when the HUD showed drone altitude and the gear indicator was absent. The trace includes movement after the mode change. Driving telemetry before and after that point cannot be treated as a single lap. The runner now stops as soon as the driving gear disappears. [Residential mode-exit trace](evidence/residential-v5-mode-exit-interrupted.json)
+
 ```sh
-SOAK_URL=http://localhost:3148 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_ARTERIAL=1 node scripts/drive-soak.mjs
-SOAK_URL=http://localhost:3148 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_VEHICLE='Metro H' node scripts/drive-soak.mjs
+SOAK_URL=http://localhost:3149 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_ARTERIAL=1 node scripts/drive-soak.mjs
+SOAK_URL=http://localhost:3149 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_VEHICLE='Metro H' node scripts/drive-soak.mjs
 ```
 
 ## Asset evidence
