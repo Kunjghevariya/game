@@ -76,6 +76,12 @@ The next residential trial reached four distinct waypoints and 12 sectors before
 
 The retry with crossing retreat reached 5.507 km and 12 sectors in 802.1 active seconds. It passed the earlier crossing, then stopped where two one-way roads join a single exit at world position (−449.4 m, 437.1 m). The old reservation rule missed this junction because it counted only outgoing lanes. The simulator now counts incoming lanes and reserves merges. That trial recorded three scripted manoeuvres, zero resets, 59.6 median sampled FPS and 16.7 ms median sampled p95. Its after-GC JavaScript heap went from 47.1 to 62.1 MiB, and 64 sector requests recorded 308.0 ms p95 latency. [One-way merge trace](evidence/residential-v5-merge-interrupted.json)
 
+### Completed arterial drive
+
+The arterial itinerary passed on the junction reservation build (`e7d0e31`) with the persisted itinerary runner. Installed Chrome used the Apple M3 Metal renderer, Medium graphics and normal simulated traffic and pedestrians. The car covered 14.021 km over 1,800.1 active seconds, reached five distinct waypoints and visited 13 sectors. It spent 91.5% of active time above 5 km/h. The driver made six recovery manoeuvres and the input watchdog fired 18 times. The game recorded zero explicit resets, zero automatic recoveries, zero browser errors and zero host pauses. The test ended with no unresolved stall.
+
+Across 30-second samples the median window averaged 59.9 FPS with 16.7 ms p95 frame time. After-GC JavaScript heap went from 46.2 to 63.5 MiB. The 69 sector requests had a 31.8 ms median and a 207.8 ms p95 on the local server. [Completed arterial trace](evidence/arterial-v5-30m-junction.json)
+
 ```sh
 SOAK_REPORT=.captures/endurance/arterial.json SOAK_URL=http://localhost:3152 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_ARTERIAL=1 node scripts/drive-soak.mjs
 SOAK_REPORT=.captures/endurance/residential.json SOAK_URL=http://localhost:3152 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_VEHICLE='Metro H' node scripts/drive-soak.mjs
