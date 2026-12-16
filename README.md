@@ -1,6 +1,15 @@
-# Surat Open World 4.0
+# Surat Open World 6.0
 
 Drive, walk, or fly through an original browser-based recreation of Surat, Gujarat. The world starts in Nanpura and uses metre-scale geography for the Tapi River, mapped roads, flyovers, buildings, and parks. Traffic and pedestrians are simulated. The game uses simulated weather by default, with a settings action to copy current Surat conditions from Open-Meteo.
+
+## V6 source-backed building architecture
+
+Real Life Mode uses a revision-bound, per-sector architecture layer for recorded facade
+colour and material, floor count, and roof colour/material. Existing building footprints,
+height values, collision meshes, road network and vehicles are retained. Roof-shape,
+recorded-height and building-part reviews do not automatically modify the geometry.
+The [coverage dashboard](http://localhost:3000/coverage) distinguishes source observations
+from surveyed reconstructions. See [V6 verification and update workflow](docs/building-accuracy-v6/VERIFICATION.md).
 
 ## Play locally
 

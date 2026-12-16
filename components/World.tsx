@@ -4,6 +4,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { RigidBody, useRapier } from "@react-three/rapier";
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as T from "three";
+import { buildingKey, facadeFloorSpan, facadeTile, recordedRoofTint } from "@/game/architecture";
 import { type ChunkLoader } from "@/game/chunks";
 import { chunkAt, insidePolygon, projectOnRoad, type Chunk, type City, type Point, type Road } from "@/game/geo";
 import { gableFaces, gablePoints, mappedGable, type Gable } from "@/game/mapped-roof";
@@ -216,26 +217,30 @@ function buildChunk(data:Chunk,near:boolean,realLife:boolean,trees:Point[], meta
   }
   for(const building of data.b){
     const [height,seed,rings]=building;
-    const key=`${seed}:${rings[0][0].join(",")}`;
+    const key=buildingKey(building);
     if(skip.has(key))continue;
     const measured=metadata.get(key);
+    const observed=realLife?data.architecture?.[key]:undefined;
     const gable=realLife?mappedGable(building,measured):null;
-    const lift=gable?.eaves??Math.max(2.8,height), style=realLife&&measured?.material==="brick"?4:seed%6;
-    const tint=realLife?palette[seed%palette.length].clone().lerp(concrete,.34):palette[seed%palette.length];
+    const lift=gable?.eaves??Math.max(2.8,height), style=facadeTile(observed,realLife&&measured?.material==="brick"?4:seed%6);
+    const tint=observed?.facadeColor?color(observed.facadeColor):realLife?palette[seed%palette.length].clone().lerp(concrete,.34):palette[seed%palette.length];
+    const rowSpan=facadeFloorSpan(lift,observed?.floors);
+    const roofTintOverride=recordedRoofTint(observed);
     if(gable){
       roofs.set(key,gable);
-      const points=gablePoints(gable), roofTint=color("#8c7770");
+      const points=gablePoints(gable), roofTint=color(roofTintOverride??"#8c7770");
       for(const [a,b,c] of gableFaces)caps.triangle(points[a],points[b],points[c],roofTint);
-    }else caps.polygon(rings,lift,color(seed%3===0?"#84818a":"#b5a6a2"));
+    }else caps.polygon(rings,lift,color(roofTintOverride??(seed%3===0?"#84818a":"#b5a6a2")));
     for(const ring of rings)for(let i=1;i<ring.length;i++){
       const [x,z]=ring[i-1],[x1,z1]=ring[i],span=Math.hypot(x-x1,z-z1);
       if(span<.15)continue;
       const shift=(seed%7)*.127;
-      const retail=near&&ring===rings[0]&&span>6&&seed%4<=1;
+      // Do not fabricate a storefront on a source-enriched exterior.
+      const retail=!observed&&near&&ring===rings[0]&&span>6&&seed%4<=1;
       const band=retail?Math.min(3.6,lift*.60):0;
       const wall=(low:number,high:number,tile:number,tone:T.Color)=>{
-        const base=tile*1024+shift;
-        walls.quad([x,low,z],[x1,low,z1],[x1,high,z1],[x,high,z],tone,[[base,0],[base+span/(tile>=6?4.7:2.7),0],[base+span/(tile>=6?4.7:2.7),(high-low)/(tile>=6?band:3.15)],[base,(high-low)/(tile>=6?band:3.15)]]);
+        const base=tile*1024+shift, shopTile=tile>=6&&tile<8;
+        walls.quad([x,low,z],[x1,low,z1],[x1,high,z1],[x,high,z],tone,[[base,0],[base+span/(shopTile?4.7:2.7),0],[base+span/(shopTile?4.7:2.7),(high-low)/(shopTile?band:rowSpan)],[base,(high-low)/(shopTile?band:rowSpan)]]);
       };
       wall(band,lift,style,tint);
       if(retail){

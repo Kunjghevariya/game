@@ -1,0 +1,26 @@
+{
+  "source": "OpenStreetMap contributors",
+  "license": "ODbL 1.0",
+  "retrievedOn": "2026-12-16",
+  "bounds": [
+    72.80925,
+    21.18705,
+    72.81525,
+    21.19245
+  ],
+  "url": "https://api.openstreetmap.org/api/0.6/map?bbox=72.80925,21.18705,72.81525,21.19245",
+  "rawResponseSHA256": "201434c7ab69b4a7b0f17ee17b420272cd29b9a5605b7340a7cc2b3a08b8af68",
+  "exportedBuildingWays": 76,
+  "exportedBuildingPartWays": 0,
+  "rejected": {},
+  "tagCountsAmongExportedBuildings": {
+    "building": 76,
+    "building:levels": 68,
+    "building:material": 68,
+    "building:colour": 68,
+    "roof:shape": 68,
+    "roof:material": 67,
+    "roof:colour": 7
+  },
+  "note": "Public mapping claims, not surveyed accuracy or photo-verified facades. Only closed valid ways; no building-tagged relations were present. Original contributor IDs, contacts and unrelated tags excluded. Some source ways extend beyond the bbox. Not matched to the unavailable V5 baseline."
+}

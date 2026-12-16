@@ -1,10 +1,11 @@
+import type { ArchitectureMap } from "./architecture";
 export type Point = [number, number];
 export type Road = [number, number, number, number, number, number, number, number, number];
 // x1, z1, x2, z2, full width, deck y1, deck y2, class, direction flag
 export type Building = [number, number, Point[][], number];
 // height, appearance seed, rings, height source (0 estimate, 1 map, 2 Overture, 3 GloBFP)
 export type Landmark = { id: string; name: string; category: string; point: Point };
-export type Chunk = { r: Road[]; b: Building[]; w: Point[][][]; p: Point[][][] };
+export type Chunk = { r: Road[]; b: Building[]; w: Point[][][]; p: Point[][][]; architecture?:ArchitectureMap };
 export type City = {
   origin: Point; scale: Point; chunkSize: number; bounds: [number, number, number, number];
   bbox: [number, number, number, number]; chunks: string[]; spawn: [number, number, number];

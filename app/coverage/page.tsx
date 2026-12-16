@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import coverage from "@/public/v5/coverage.json";
 import terrain from "@/public/v5/terrain.json";
 import sound from "@/public/v4/audio/manifest.json";
+import architecture from "@/public/v6/manifest.json";
 import styles from "./coverage.module.css";
 
 export const metadata:Metadata={title:"Surat data coverage"};
@@ -39,6 +40,22 @@ export default function Coverage(){
         return <div key={key}><dt>{label}</dt><dd>{item?.percent!=null?`${number.format(item.percent)}%`:"Unmeasured"}</dd>
           <small>{item?`${number.format(item.count)} of ${number.format(item.total)} ${denominator}`:denominator}</small></div>;
       })}</dl>
+    </section>
+    <section aria-labelledby="architecture">
+      <h2 id="architecture">Mapped building architecture (V6)</h2>
+      <p>{number.format(architecture.coverage.matchedFootprints)} of {number.format(architecture.baselineCount)} original footprints matched to source records. {number.format(architecture.coverage.withArchitecturalAttributes)} carry supported architectural observations.</p>
+      <dl className={styles.metrics}>{[
+        ["Recorded facade colours",architecture.coverage.facadeColor],
+        ["Recorded facade materials",architecture.coverage.facadeMaterial],
+        ["Recorded floor counts",architecture.coverage.floors],
+        ["Recorded roof colours",architecture.coverage.roofColor],
+        ["Recorded roof materials",architecture.coverage.roofMaterial],
+        ["Recorded roof shapes (metadata)",architecture.coverage.roofShape],
+        ["Conflicting source records",architecture.coverage.withConflict],
+        ["Unsupported / compound attributes",architecture.coverage.withUnsupported],
+      ].map(([label,count])=><div key={label}><dt>{label}</dt><dd>{number.format(Number(count))}</dd><small>source-backed observations</small></div>)}</dl>
+      <p>Building locations, heights and collisions remain unchanged. Mapped attributes are not surveyed or photo-verified; unknown and conflicting details retain an approximate appearance. Roof shapes are recorded as metadata; existing verified rendering rules remain in place.</p>
+      <p><a href="/v6/manifest.json">Download architecture coverage and provenance</a> · <a href="/v6/geometry-review.json">Road and footprint review</a> · <a href="/v6/parts-review.json">Building parts review</a> · <a href="/v6/height-review.json">Height review</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a> · <a href="https://docs.overturemaps.org/attribution/">Overture attribution</a></p>
     </section>
     <section aria-labelledby="terrain">
       <h2 id="terrain">Terrain context</h2>
