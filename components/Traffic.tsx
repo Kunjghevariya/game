@@ -8,10 +8,10 @@ import type { ChunkLoader } from "@/game/chunks";
 import type { Chunk, Road } from "@/game/geo";
 import { audioWorld } from "@/game/audio-model";
 import { presets, useGame, vehicles } from "@/game/store";
-import { canCross, canEnterJunction, followingSpeed, junctionAspect, oncomingYieldOffset, overlapsRecovery, shouldBackUpAtCrossing, trafficDiagnostics, trafficLaneOffset, trafficVehicleScale } from "@/game/traffic-rules";
+import { canCross, canEnterJunction, followingSpeed, junctionAspect, needsJunctionReservation, oncomingYieldOffset, overlapsRecovery, shouldBackUpAtCrossing, trafficDiagnostics, trafficLaneOffset, trafficVehicleScale } from "@/game/traffic-rules";
 
 type Lane = {id:string;road:Road; from:Node; to:Node; angle:number; length:number; reverse:boolean};
-type Node = {id:string;x:number; z:number; y:number; lanes:Lane[]; signal:boolean};
+type Node = {id:string;x:number; z:number; y:number; lanes:Lane[]; incoming:number; signal:boolean};
 type Actor = {lane:Lane|null; t:number; speed:number; seed:number; x:number;y:number;z:number;angle:number;braking:boolean;side:number;lastCross:string;stride:number;crossing:{x:number;z:number;toX:number;toZ:number;t:number}|null;blocked:number;laneOffset:number};
 const carCount=32, walkingCount=16, junctionCount=20;
 const carScales=Array.from({length:carCount},(_,i)=>trafficVehicleScale(i));
@@ -34,7 +34,7 @@ function graph(chunks:Chunk[]) {
     const existing=levels.find(candidate=>Math.abs(candidate.y-y)<=.42);
     if(existing)return existing;
     const id=`${location},${Math.round(y*100)}`;
-    const n={id,x,z,y,lanes:[],signal:false};
+    const n={id,x,z,y,lanes:[],incoming:0,signal:false};
     levels.push(n);locations.set(location,levels);nodes.push(n);
     return n;
   }
@@ -47,7 +47,7 @@ function graph(chunks:Chunk[]) {
       if(from.lanes.some(l=>l.to===to))return;
       const id=from.id+">"+to.id;
       const l={id,road,from,to,length,reverse,angle:Math.atan2(to.x-from.x,to.z-from.z)};
-      from.lanes.push(l);lanes.push(l);index.set(id,l);
+      from.lanes.push(l);to.incoming++;lanes.push(l);index.set(id,l);
     }
     lane(a,b,false);if(!road[8])lane(b,a,true);
   }
@@ -176,7 +176,7 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
     const nearby:string[]=[];
     for(const actor of carPool.current){
       const l=actor.lane;
-      if(!l||l.to.lanes.length<3)continue;
+      if(!l||!needsJunctionReservation(l.to.incoming,l.to.lanes.length))continue;
       const remaining=(1-actor.t)*l.length;
       if(remaining<6&&canEnterJunction(stateAt(l.to,l.angle,a.sim),remaining,actor.speed)){
         const other=reserved.get(l.to.id);

@@ -2,7 +2,7 @@
 
 ## Production and gameplay
 
-The updated production build generated `/`, `/capture` and `/coverage`. TypeScript completed without errors. The unit suite passed 76 checks, including the building sweep for all eight vehicles, level-separated routing, traffic yielding, roadside placement, terrain encoding and both endurance itineraries. All 25 Playwright checks passed in installed Chrome on the Apple M3. The suite exercised all eight vehicle models under power, a mission, walking, drone flight, camera modes, weather, the map and GPS, the diagnostics overlay, audio and 390-pixel touch controls.
+The updated production build generated `/`, `/capture` and `/coverage`. TypeScript completed without errors. The unit suite passed 77 checks, including the building sweep for all eight vehicles, level-separated routing, traffic yielding and merges, roadside placement, terrain encoding and both endurance itineraries. All 25 Playwright checks passed in installed Chrome on the Apple M3 after the crossing-yield change. The suite exercised all eight vehicle models under power, a mission, walking, drone flight, camera modes, weather, the map and GPS, the diagnostics overlay, audio and 390-pixel touch controls. The road diagnostics, gamepad driving and traffic settings checks passed again after the merge change.
 
 An earlier browser run overlapped two endurance sessions and timed out waiting for gameplay readiness. The full suite passed in isolation. A later concurrent check encountered `ENOSPC` while writing its result. The three V5-specific checks passed after the endurance browsers closed and disposable builds were removed.
 
@@ -74,9 +74,11 @@ The eastern residential checkpoint now joins a clearance-checked return. The art
 
 The next residential trial reached four distinct waypoints and 12 sectors before a perpendicular queue stopped it at 591.5 active seconds and 3.989 km. It logged three scripted manoeuvres, zero explicit resets and zero automatic recoveries. Close to a crossing, a stopped simulated vehicle can now reverse slowly along its current lane to give a vehicle already entering more room. It checks the retreat against the same scenery and traffic colliders. [Crossing queue trace](evidence/residential-v5-crossing-interrupted.json)
 
+The retry with crossing retreat reached 5.507 km and 12 sectors in 802.1 active seconds. It passed the earlier crossing, then stopped where two one-way roads join a single exit at world position (−449.4 m, 437.1 m). The old reservation rule missed this junction because it counted only outgoing lanes. The simulator now counts incoming lanes and reserves merges. That trial recorded three scripted manoeuvres, zero resets, 59.6 median sampled FPS and 16.7 ms median sampled p95. Its after-GC JavaScript heap went from 47.1 to 62.1 MiB, and 64 sector requests recorded 308.0 ms p95 latency. [One-way merge trace](evidence/residential-v5-merge-interrupted.json)
+
 ```sh
-SOAK_REPORT=.captures/endurance/arterial.json SOAK_URL=http://localhost:3151 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_ARTERIAL=1 node scripts/drive-soak.mjs
-SOAK_REPORT=.captures/endurance/residential.json SOAK_URL=http://localhost:3151 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_VEHICLE='Metro H' node scripts/drive-soak.mjs
+SOAK_REPORT=.captures/endurance/arterial.json SOAK_URL=http://localhost:3152 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_ARTERIAL=1 node scripts/drive-soak.mjs
+SOAK_REPORT=.captures/endurance/residential.json SOAK_URL=http://localhost:3152 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_VEHICLE='Metro H' node scripts/drive-soak.mjs
 ```
 
 ## Asset evidence

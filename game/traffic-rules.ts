@@ -12,6 +12,10 @@ export function canEnterJunction(aspect:ReturnType<typeof junctionAspect>,remain
   return remaining<=1.8||aspect==="green"||aspect==="amber"&&remaining<=speed*.7;
 }
 
+export function needsJunctionReservation(incoming:number,outgoing:number) {
+  return outgoing>=3||incoming>=2&&outgoing===1;
+}
+
 export function followingSpeed(currentLimit:number,gap:number,otherSpeed:number) {
   return Math.min(currentLimit,Math.max(0,otherSpeed*.58+(gap-4.8)*.92));
 }
