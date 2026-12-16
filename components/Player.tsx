@@ -274,6 +274,7 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       const [minX,minZ,maxX,maxZ]=city.bounds;
       if(p.x<minX+5||p.x>maxX-5||p.z<minZ+5||p.z>maxZ-5 || p.y<-.8){
         if(!restore(s.lastSafe.x,s.lastSafe.z,s.lastYaw,s.lastSafe.y-ride-.045))s.pendingSpawn=true;
+        useGame.setState({vehicleRecoveryVersion:game.vehicleRecoveryVersion+1});
         announce("Reached the edge of the playable map");return;
       }
       const fx=Math.sin(s.carYaw),fz=Math.cos(s.carYaw);
@@ -332,7 +333,9 @@ export function Player({city,loader}: {city:City;loader:ChunkLoader}) {
       if(loader.wet(p.x,p.z)&&ground<.18){
         s.waterTime+=dt;
         if(s.waterTime>1.1){
-          if(!restore(s.lastSafe.x,s.lastSafe.z,s.lastYaw,s.lastSafe.y-ride-.045))s.pendingSpawn=true;announce("Vehicle recovered from the river");
+          if(!restore(s.lastSafe.x,s.lastSafe.z,s.lastYaw,s.lastSafe.y-ride-.045))s.pendingSpawn=true;
+          useGame.setState({vehicleRecoveryVersion:game.vehicleRecoveryVersion+1});
+          announce("Vehicle recovered from the river");
         }
       }else{
         s.waterTime=0;

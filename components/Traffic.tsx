@@ -8,11 +8,11 @@ import type { ChunkLoader } from "@/game/chunks";
 import type { Chunk, Road } from "@/game/geo";
 import { audioWorld } from "@/game/audio-model";
 import { presets, useGame, vehicles } from "@/game/store";
-import { canCross, followingSpeed, junctionAspect, leftHandOffset, overlapsRecovery, trafficDiagnostics, trafficVehicleScale } from "@/game/traffic-rules";
+import { canCross, followingSpeed, junctionAspect, oncomingYieldOffset, overlapsRecovery, trafficDiagnostics, trafficLaneOffset, trafficVehicleScale } from "@/game/traffic-rules";
 
 type Lane = {id:string;road:Road; from:Node; to:Node; angle:number; length:number; reverse:boolean};
 type Node = {id:string;x:number; z:number; y:number; lanes:Lane[]; signal:boolean};
-type Actor = {lane:Lane|null; t:number; speed:number; seed:number; x:number;y:number;z:number;angle:number;braking:boolean;side:number;lastCross:string;stride:number;crossing:{x:number;z:number;toX:number;toZ:number;t:number}|null;blocked:number};
+type Actor = {lane:Lane|null; t:number; speed:number; seed:number; x:number;y:number;z:number;angle:number;braking:boolean;side:number;lastCross:string;stride:number;crossing:{x:number;z:number;toX:number;toZ:number;t:number}|null;blocked:number;laneOffset:number};
 const carCount=32, walkingCount=16, junctionCount=20;
 const carScales=Array.from({length:carCount},(_,i)=>trafficVehicleScale(i));
 const quiet={traffic:0,people:0};
@@ -21,7 +21,7 @@ const colors=["#ff4961","#ffc265","#77dc9f"].map(v=>new T.Color(v));
 const paintRickshaw=new T.Color("#578556"),paintScooter=new T.Color("#b0976a");
 const glassRickshaw=new T.Color("#c4a956"),glassScooter=new T.Color("#8d9c9a"),glassCar=new T.Color("#56626b");
 const brakeOn=new T.Color("#ff4b3c"),brakeOff=new T.Color("#ab3e3b");
-const makeActor=(i:number):Actor=>({lane:null,t:0,speed:0,seed:7141+i*17329,x:0,y:0,z:0,angle:0,braking:false,side:1,lastCross:"",stride:0,crossing:null,blocked:0});
+const makeActor=(i:number):Actor=>({lane:null,t:0,speed:0,seed:7141+i*17329,x:0,y:0,z:0,angle:0,braking:false,side:1,lastCross:"",stride:0,crossing:null,blocked:0,laneOffset:0});
 const random=(a:Actor)=>{a.seed=(Math.imul(a.seed,1664525)+1013904223)>>>0;return a.seed/4294967296;};
 
 function graph(chunks:Chunk[]) {
@@ -67,7 +67,7 @@ function place(a:Actor,offset:number) {
   a.z=T.MathUtils.lerp(l.from.z,l.to.z,a.t)-Math.sin(l.angle)*offset;
   a.y=T.MathUtils.lerp(l.from.y,l.to.y,a.t);
 }
-function advance(a:Actor,delta:number,person:boolean){
+function advance(a:Actor,delta:number,person:boolean,halfWidth=.81){
   const l=a.lane!;
   a.t+=a.speed*delta/l.length;
   if(a.t>=1){
@@ -77,7 +77,10 @@ function advance(a:Actor,delta:number,person:boolean){
     a.lane=choices[Math.floor(random(a)*choices.length)]??l.to.lanes.find(next=>next.to===l.from)??null;
     a.t=Math.max(0,(a.t-1)*l.length/Math.max(1,a.lane?.length??1));
   }
-  if(a.lane)place(a,person?(a.lane.road[4]*.5+.83)*a.side:leftHandOffset(a.lane.road[4],Boolean(a.lane.road[8])));
+  if(a.lane){
+    if(!person&&a.lane!==l)a.laneOffset=trafficLaneOffset(a.lane.road[4],Boolean(a.lane.road[8]),halfWidth);
+    place(a,person?(a.lane.road[4]*.5+.83)*a.side:a.laneOffset);
+  }
 }
 const dummy=new T.Object3D();
 const wheelShape=new T.CylinderGeometry(.32,.32,.19,12).rotateZ(Math.PI/2);
@@ -99,16 +102,21 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
     if(actor.lane)actor.lane=roadMap.index.get(actor.lane.id)??null;
   };
   const {world,rapier}=useRapier();
-  const carClearance=useMemo(()=>new rapier.Cuboid(.75,.36,1.78),[rapier]);
+  const carClearance=useMemo(()=>carScales.map(([x,y,z])=>new rapier.Cuboid(.81*x,.44*y,1.84*z)),[rapier]);
   const pedClearance=useMemo(()=>new rapier.Capsule(.48,.22),[rapier]);
-  const filters=rapier.QueryFilterFlags.ONLY_FIXED;
+  const moving=rapier.QueryFilterFlags.EXCLUDE_FIXED|rapier.QueryFilterFlags.EXCLUDE_SENSORS;
   const obstacle=useMemo(()=>(collider:RapierCollider)=>loader.isSolid(collider.handle),[loader]);
-  const visiblePath=(actor:Actor,from:{x:number;y:number;z:number},shape:typeof carClearance|typeof pedClearance,radius:number,y:number)=>{
+  const visiblePath=(actor:Actor,from:{x:number;y:number;z:number},shape:(typeof carClearance)[number]|typeof pedClearance,
+    height:number,body?:RapierRigidBody)=>{
     const x=actor.x-from.x,z=actor.z-from.z;
-    if(Math.hypot(x,z)<.001)return true;
+    const movingStep=Math.hypot(x,z)>.001;
     const rotation={x:0,y:Math.sin(actor.angle*.5),z:0,w:Math.cos(actor.angle*.5)};
-    return !world.castShape({x:from.x,y:from.y+y,z:from.z},rotation,{x,y:0,z},shape,radius,1,false,
-      filters,undefined,undefined,undefined,obstacle);
+    const start={x:from.x,y:from.y+height,z:from.z};
+    const motion={x,y:actor.y-from.y,z};
+    if(!movingStep)return "clear";
+    if(world.castShape(start,rotation,motion,shape,.025,1,false,rapier.QueryFilterFlags.ONLY_FIXED,undefined,undefined,undefined,obstacle))return "static";
+    if(body&&world.castShape(start,rotation,motion,shape,.015,1,false,moving,undefined,undefined,body))return "traffic";
+    return "clear";
   };
   const heardAt=useRef(0);
   const bodies=useRef<(RapierRigidBody|null)[]>([]);
@@ -175,6 +183,8 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
     }
     for(let i=0;i<carCount;i++){
       const actor=carPool.current[i],body=bodies.current[i];
+      const shape=carClearance[i], [sxBody,syBody,szBody]=carScales[i];
+      const hullY=.49*syBody;
       link(actor);
       if(actor.lane&&(overlapsRecovery(actor.x,actor.z,now)||actor.blocked>5))actor.lane=null;
       if(i>=cfg.traffic)actor.lane=null;
@@ -183,40 +193,59 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
         actor.lane=pick??a.cars[Math.floor(random(actor)*a.cars.length)]??null;
         actor.t=random(actor)*.71;actor.speed=3+random(actor)*4;actor.blocked=0;
         if(actor.lane){
-          place(actor,leftHandOffset(actor.lane.road[4],Boolean(actor.lane.road[8])));
-          if(Math.hypot(actor.x-px,actor.z-pz)<14||overlapsRecovery(actor.x,actor.z,now)||loader.solidAt(actor.x,actor.y+.45,actor.z))actor.lane=null;
+          actor.laneOffset=trafficLaneOffset(actor.lane.road[4],Boolean(actor.lane.road[8]),shape.halfExtents.x);
+          place(actor,actor.laneOffset);
+          const center={x:actor.x,y:actor.y+hullY,z:actor.z};
+          const rotation={x:0,y:Math.sin(actor.angle*.5),z:0,w:Math.cos(actor.angle*.5)};
+          if(Math.hypot(actor.x-px,actor.z-pz)<14||overlapsRecovery(actor.x,actor.z,now)||
+            loader.solidAt(actor.x,actor.y+hullY,actor.z)||
+            world.intersectionWithShape(center,rotation,shape,moving,undefined,undefined,body??undefined))actor.lane=null;
         }
       }
       if(actor.lane){
         const l=actor.lane,fx=Math.sin(l.angle),fz=Math.cos(l.angle);
+        const halfWidth=shape.halfExtents.x;
+        let offset=trafficLaneOffset(l.road[4],Boolean(l.road[8]),halfWidth);
         let speed=(l.road[7]>=3?12.5:l.road[7]>=2?9.5:6.6)*(state.weather==="Monsoon"?.73:1);
         const remaining=(1-actor.t)*l.length;
         const aspect=stateAt(l.to,l.angle,a.sim), priority=reserved.get(l.to.id);
         if(aspect==="red"||aspect==="amber"&&remaining>actor.speed*.7||priority&&priority!==actor&&priority.lane?.from!==l.from){
           speed=Math.min(speed,Math.max(0,(remaining-3.2)*1.35));
         }
-        const avoid=(x:number,z:number,range:number,otherSpeed=0,buffer=0)=>{
+        const avoid=(x:number,z:number,range:number,otherSpeed=0,buffer=0,headingDot=1)=>{
           const dx=x-actor.x,dz=z-actor.z, ahead=dx*fx+dz*fz;
-          if(ahead>0&&ahead<15+buffer&&Math.abs(dx*fz-dz*fx)<range)speed=followingSpeed(speed,ahead-buffer,otherSpeed);
+          const side=dx*fz-dz*fx;
+          const yieldOffset=l.road[8]?null:oncomingYieldOffset(l.road[4],halfWidth,ahead,side,headingDot);
+          if(yieldOffset!==null)offset=Math.max(offset,yieldOffset);
+          if(ahead>0&&ahead<15+buffer&&Math.abs(side)<range)speed=followingSpeed(speed,ahead-buffer,otherSpeed);
         };
         if(state.mode!=="drone"&&Math.abs(state.altitude-actor.y)<2.3){
           const reversing=state.mode==="drive"&&state.gear==="R";
-          const sameDirection=!reversing&&Math.cos(state.yaw-l.angle)>.78;
-          avoid(px,pz,state.mode==="walk"?1.2:2.1,sameDirection?state.speed/3.6:0,playerBuffer+(reversing?1:0));
+          const headingDot=state.mode==="drive"?Math.cos(state.yaw-l.angle):1;
+          const sameDirection=!reversing&&headingDot>.78;
+          avoid(px,pz,state.mode==="walk"?1.2:2.1,sameDirection?state.speed/3.6:0,playerBuffer+(reversing?1:0),headingDot);
         }
-        for(const other of carPool.current)if(other!==actor&&other.lane&&Math.abs(actor.y-other.y)<2)avoid(other.x,other.z,1.6,Math.cos(other.angle-l.angle)>.6?other.speed:0);
+        for(const other of carPool.current)if(other!==actor&&other.lane&&Math.abs(actor.y-other.y)<2){
+          const headingDot=Math.cos(other.angle-l.angle);
+          avoid(other.x,other.z,1.6,headingDot>.6?other.speed:0,0,headingDot);
+        }
         for(const other of pedPool.current)if(other.lane)avoid(other.x,other.z,1.12);
         actor.braking=speed<actor.speed-.66||speed<.48;
         actor.speed=T.MathUtils.damp(actor.speed,speed,actor.braking?5.3:1.65,dt);
-        const before={x:actor.x,y:actor.y,z:actor.z,angle:actor.angle,lane:actor.lane,t:actor.t};
-        advance(actor,dt,false);
-        if(actor.lane&&Math.hypot(actor.x-px,actor.z-pz)<110&&!visiblePath(actor,before,carClearance,.03,.53)){
-          Object.assign(actor,before);actor.speed=0;actor.braking=true;actor.blocked+=dt;
-        }else actor.blocked=0;
+        const before={x:actor.x,y:actor.y,z:actor.z,angle:actor.angle,lane:actor.lane,t:actor.t,laneOffset:actor.laneOffset,seed:actor.seed};
+        actor.laneOffset+=T.MathUtils.clamp(offset-actor.laneOffset,-dt*.65,dt*.65);
+        advance(actor,dt,false,halfWidth);
+        const obstruction=actor.lane&&Math.hypot(actor.x-px,actor.z-pz)<110?
+          visiblePath(actor,before,shape,hullY,body??undefined):"clear";
+        if(obstruction!=="clear"){
+          Object.assign(actor,before);actor.speed=0;actor.braking=true;
+        }
+        // Physical scenery can permanently close a spawned leg. A traffic queue
+        // keeps its actors and collision bodies while the way ahead clears.
+        actor.blocked=obstruction==="static"?actor.blocked+dt:0;
       }
       const {x,y,z,angle,lane}=actor, visible=Boolean(lane), sx=Math.sin(angle),sz=Math.cos(angle);
       const scooter=i%8===5, rickshaw=i%8===1;
-      const [sxBody,syBody,szBody]=carScales[i];
       car.setColorAt(i,rickshaw?paintRickshaw:scooter?paintScooter:palettes[i%palettes.length]);
       cabin.setColorAt(i,rickshaw?glassRickshaw:scooter?glassScooter:glassCar);
       tail.setColorAt(i,actor.braking?brakeOn:brakeOff);
@@ -230,7 +259,7 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
       }
       if(body){
         const enabled=visible&&Math.hypot(x-px,z-pz)<95&&!overlapsRecovery(x,z,now);
-        const position={x,y:y+.49*syBody,z};
+        const position={x,y:y+hullY,z};
         const rotation={x:0,y:Math.sin(angle*.5),z:0,w:Math.cos(angle*.5)};
         if(enabled){
           if(!shapes.current[i]?.isValid()){
@@ -240,7 +269,7 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
           }
           body.setNextKinematicTranslation(position);
           body.setNextKinematicRotation(rotation);
-          if(Math.hypot(x-px,z-pz)<32)nearby.push([x.toFixed(1),z.toFixed(1),(y+.49).toFixed(1),actor.speed.toFixed(1),angle.toFixed(3)].join(","));
+          if(Math.hypot(x-px,z-pz)<32)nearby.push([x.toFixed(1),z.toFixed(1),(y+hullY).toFixed(1),actor.speed.toFixed(1),angle.toFixed(3)].join(","));
         }else if(shapes.current[i])detachCollider(i);
       }
     }
@@ -275,7 +304,7 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
         actor.angle=Math.atan2(c.toX-c.x,c.toZ-c.z);stop=false;
         if(c.t===1){actor.crossing=null;actor.lastCross=j?.id??"";actor.side*=-1;}
       }else if(l&&!stop)advance(actor,dt,true);
-      if(actor.lane&&!visiblePath(actor,prior,pedClearance,.025,.77)){
+      if(actor.lane&&visiblePath(actor,prior,pedClearance,.77)!=="clear"){
         Object.assign(actor,prior);
         actor.crossing=null;actor.blocked+=dt;stop=true;
       }else actor.blocked=0;

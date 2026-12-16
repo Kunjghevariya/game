@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canCross, followingSpeed, junctionAspect, leftHandOffset, overlapsRecovery, protectRecovery } from "../game/traffic-rules";
+import { canCross, followingSpeed, junctionAspect, leftHandOffset, oncomingYieldOffset, overlapsRecovery, protectRecovery, trafficLaneOffset } from "../game/traffic-rules";
 
 test("left-hand lane offset preserves separation and keeps single carriageways nearer the center",()=>{
   assert.ok(leftHandOffset(9,false)>0);
@@ -16,6 +16,14 @@ test("following speed brakes to a stop behind stationary traffic",()=>{
   assert.equal(followingSpeed(13,3,0),0);
   assert.equal(followingSpeed(13,30,0),13);
   assert.ok(followingSpeed(13,8,6)>followingSpeed(13,8,0));
+});
+
+test("oncoming traffic can yield within its road width without drifting toward a vehicle on its left",()=>{
+  assert.ok(oncomingYieldOffset(6,.81,8,-1.5,-.9)!>trafficLaneOffset(6,false,.81));
+  assert.ok(oncomingYieldOffset(6,.81,8,-1.5,-.9)!+.81<3);
+  assert.equal(oncomingYieldOffset(6,.81,8,.6,-.9),null);
+  assert.equal(oncomingYieldOffset(6,.81,8,-1.5,.8),null);
+  assert.equal(oncomingYieldOffset(6,.81,-3,-1.5,-.9),null);
 });
 
 test("recovery keeps traffic out of a long vehicle's spawn footprint until the grace period ends",()=>{

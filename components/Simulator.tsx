@@ -133,6 +133,7 @@ function PlaceHUD({city,places}:{city?:City;places:Landmark[]}) {
   const point=useGame(s=>s.point),hour=useGame(s=>s.hour),weather=useGame(s=>s.weather), mission=useGame(s=>s.mission), destination=useGame(s=>s.destination);
   const realLife=useGame(s=>s.realLife), captures=useGame(s=>Object.keys(s.captureFootprints).length);
   const activeCity=useGame(s=>s.ready), yaw=useGame(s=>s.yaw), speed=useGame(s=>s.speed);
+  const resetVersion=useGame(s=>s.resetVersion),vehicleRecoveryVersion=useGame(s=>s.vehicleRecoveryVersion);
   const sub=city?.landmarks.filter(p=>["suburb","neighbourhood"].includes(p.category)).sort((a,b)=>distance(a.point,point)-distance(b.point,point))[0];
   const nearby=places.find(p=>distance(p.point,point)<145);
   const startDistance=city?distance(point,[city.spawn[0],city.spawn[1]]):0;
@@ -142,7 +143,7 @@ function PlaceHUD({city,places}:{city?:City;places:Landmark[]}) {
   const next=nextInstruction(route,point);
   const Turn=next?.label==="Turn left"?CornerUpLeft:next?.label==="Turn right"?CornerUpRight:Navigation;
   return <div className="place-hud" data-world-x={point[0]} data-world-z={point[1]} data-world-yaw={yaw} data-speed={speed} data-area={area} data-altitude={useGame.getState().altitude}
-    data-nearby-vehicles={trafficDiagnostics.nearby}>
+    data-nearby-vehicles={trafficDiagnostics.nearby} data-reset-version={resetVersion} data-vehicle-recovery-version={vehicleRecoveryVersion}>
     <div className="mode-tag"><span className={activeCity?"dot online":"dot"} /> {t(mission?missionName[mission.kind]:realLife?"Real Life Mode":"Free roam")}</div>
     <h2>{t(area)}</h2>
     <div className="place-meta"><MapPin size={13}/> {t("Surat, Gujarat")} <span/> <WeatherIcon size={15}/> {clockLabel(hour)}{weatherSource==="open-meteo"&&<abbr title="Open-Meteo">WX</abbr>}{realLife&&captures>0&&<span className="capture-badge">{captures} {t("captured models")}</span>}</div>

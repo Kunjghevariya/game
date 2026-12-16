@@ -32,7 +32,7 @@ export type ActiveMission = { kind: MissionKind; stops: Landmark[]; step: number
 export type Progress = { completed: number; discovered: string[] };
 
 type Game = {
-  vehicle: VehicleId; mode: Mode; fleetVersion: number; resetVersion: number; camera: CameraMode;
+  vehicle: VehicleId; mode: Mode; fleetVersion: number; resetVersion: number; vehicleRecoveryVersion: number; camera: CameraMode;
   paused: boolean; overlay: "map" | "settings" | "pause" | "services" | "menu" | null; ready: boolean; quality: Quality;
   weather: Weather; hour: number; timeRunning: boolean; headlights: boolean; indicator: -1 | 0 | 1;
   cinematicFx: boolean; transmission:Transmission; shiftEvent:number; slip:number; driveLoad:number; braking:boolean; condition:number; fuel:number;
@@ -46,7 +46,7 @@ type Game = {
 };
 
 export const useGame = create<Game>(() => ({
-  vehicle: "sports", mode: "drive", fleetVersion: 0, resetVersion: 0, camera: "Cockpit",
+  vehicle: "sports", mode: "drive", fleetVersion: 0, resetVersion: 0, vehicleRecoveryVersion: 0, camera: "Cockpit",
   paused: false, overlay: null, ready: false, quality: "Medium",
   weather: "Clear", hour: 17.35, timeRunning: true, headlights: false, indicator: 0,
   cinematicFx: true, transmission:"Automatic",shiftEvent:0,slip:0,driveLoad:0,braking:false,condition:100,fuel:100,

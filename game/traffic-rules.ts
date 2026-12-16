@@ -12,6 +12,16 @@ export function followingSpeed(currentLimit:number,gap:number,otherSpeed:number)
   return Math.min(currentLimit,Math.max(0,otherSpeed*.58+(gap-4.8)*.92));
 }
 
+export function trafficLaneOffset(width:number,oneWay:boolean,halfWidth:number) {
+  return Math.min(leftHandOffset(width,oneWay),Math.max(0,width/2-halfWidth-.15));
+}
+
+export function oncomingYieldOffset(width:number,halfWidth:number,ahead:number,side:number,headingDot:number) {
+  // Positive lateral displacement is toward the left edge of the lane.
+  if(headingDot>-.5||ahead< -2||ahead>14||side>0||side< -3)return null;
+  return Math.max(0,width/2-halfWidth-.15);
+}
+
 export function canCross(aspect:ReturnType<typeof junctionAspect>,nearVehicle:boolean) {
   return aspect==="red"&&!nearVehicle;
 }
