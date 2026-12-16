@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canCross, canEnterJunction, followingSpeed, junctionAspect, leftHandOffset, oncomingYieldOffset, overlapsRecovery, protectRecovery, trafficLaneOffset } from "../game/traffic-rules";
+import { canCross, canEnterJunction, followingSpeed, junctionAspect, leftHandOffset, oncomingYieldOffset, overlapsRecovery, protectRecovery, shouldBackUpAtCrossing, trafficLaneOffset } from "../game/traffic-rules";
 
 test("left-hand lane offset preserves separation and keeps single carriageways nearer the center",()=>{
   assert.ok(leftHandOffset(9,false)>0);
@@ -24,6 +24,13 @@ test("junction entry leaves red-light vehicles at the stop line and clears commi
   assert.equal(canEnterJunction("red",1.7,2),true);
   assert.equal(canEnterJunction("amber",3.2,6),true);
   assert.equal(canEnterJunction("amber",3.2,2),false);
+});
+
+test("only the approach behind a committed crossing vehicle backs up",()=>{
+  assert.equal(shouldBackUpAtCrossing(3.09,.55,1.688),true);
+  assert.equal(shouldBackUpAtCrossing(.91,-3, -1.688),false);
+  assert.equal(shouldBackUpAtCrossing(3.09,.55,.05),false);
+  assert.equal(shouldBackUpAtCrossing(5.10,.55,1.688),false);
 });
 
 test("oncoming traffic can yield within its road width without drifting toward a vehicle on its left",()=>{

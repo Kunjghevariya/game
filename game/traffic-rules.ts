@@ -26,6 +26,15 @@ export function oncomingYieldOffset(width:number,halfWidth:number,ahead:number,s
   return Math.max(0,width/2-halfWidth-.15);
 }
 
+export function shouldBackUpAtCrossing(ahead:number,side:number,headingDifference:number) {
+  const headingDot=Math.cos(headingDifference);
+  if(ahead<=0||ahead>6||Math.abs(headingDot)>.62)return false;
+  const crossing=Math.sin(headingDifference);
+  const otherDistance=side/crossing;
+  const distance=ahead+otherDistance*headingDot;
+  return distance>1.5&&distance<4.3&&otherDistance>-.7&&otherDistance<2.4&&distance>otherDistance+1.2;
+}
+
 export function canCross(aspect:ReturnType<typeof junctionAspect>,nearVehicle:boolean) {
   return aspect==="red"&&!nearVehicle;
 }

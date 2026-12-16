@@ -8,7 +8,7 @@ import type { ChunkLoader } from "@/game/chunks";
 import type { Chunk, Road } from "@/game/geo";
 import { audioWorld } from "@/game/audio-model";
 import { presets, useGame, vehicles } from "@/game/store";
-import { canCross, canEnterJunction, followingSpeed, junctionAspect, oncomingYieldOffset, overlapsRecovery, trafficDiagnostics, trafficLaneOffset, trafficVehicleScale } from "@/game/traffic-rules";
+import { canCross, canEnterJunction, followingSpeed, junctionAspect, oncomingYieldOffset, overlapsRecovery, shouldBackUpAtCrossing, trafficDiagnostics, trafficLaneOffset, trafficVehicleScale } from "@/game/traffic-rules";
 
 type Lane = {id:string;road:Road; from:Node; to:Node; angle:number; length:number; reverse:boolean};
 type Node = {id:string;x:number; z:number; y:number; lanes:Lane[]; signal:boolean};
@@ -211,6 +211,7 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
         let speed=(l.road[7]>=3?12.5:l.road[7]>=2?9.5:6.6)*(state.weather==="Monsoon"?.73:1);
         const remaining=(1-actor.t)*l.length;
         const aspect=stateAt(l.to,l.angle,a.sim), priority=reserved.get(l.to.id);
+        let backUp=false;
         if(!canEnterJunction(aspect,remaining,actor.speed)||priority&&priority!==actor&&priority.lane?.from!==l.from){
           speed=Math.min(speed,Math.max(0,(remaining-3.2)*1.35));
         }
@@ -228,18 +229,29 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
           avoid(px,pz,state.mode==="walk"?1.2:2.1,sameDirection?state.speed/3.6:0,playerBuffer+(reversing?1:0),headingDot);
         }
         for(const other of carPool.current)if(other!==actor&&other.lane&&Math.abs(actor.y-other.y)<2){
-          const headingDot=Math.cos(other.angle-l.angle);
+          const difference=l.angle-other.angle;
+          const headingDot=Math.cos(difference);
+          if(actor.speed<.45&&other.speed<.45&&actor.t*l.length>.25){
+            const dx=other.x-actor.x,dz=other.z-actor.z;
+            if(shouldBackUpAtCrossing(dx*fx+dz*fz,dx*fz-dz*fx,difference))backUp=true;
+          }
           // The reserved vehicle can approach the crossing queue at low speed.
           // The shape sweep still stops it when another body occupies its path.
           if(priority===actor&&other.lane.to===l.to&&Math.abs(headingDot)<.62){speed=Math.min(speed,3);continue;}
           avoid(other.x,other.z,1.6,headingDot>.6?other.speed:0,0,headingDot);
         }
         for(const other of pedPool.current)if(other.lane)avoid(other.x,other.z,1.12);
-        actor.braking=speed<actor.speed-.66||speed<.48;
+        actor.braking=backUp||speed<actor.speed-.66||speed<.48;
         actor.speed=T.MathUtils.damp(actor.speed,speed,actor.braking?5.3:1.65,dt);
         const before={x:actor.x,y:actor.y,z:actor.z,angle:actor.angle,lane:actor.lane,t:actor.t,laneOffset:actor.laneOffset,seed:actor.seed};
-        actor.laneOffset+=T.MathUtils.clamp(offset-actor.laneOffset,-dt*.65,dt*.65);
-        advance(actor,dt,false,halfWidth);
+        if(backUp){
+          actor.speed=0;
+          actor.t=Math.max(.25/l.length,actor.t-dt*.8/l.length);
+          place(actor,actor.laneOffset);
+        }else{
+          actor.laneOffset+=T.MathUtils.clamp(offset-actor.laneOffset,-dt*.65,dt*.65);
+          advance(actor,dt,false,halfWidth);
+        }
         const obstruction=actor.lane&&Math.hypot(actor.x-px,actor.z-pz)<110?
           visiblePath(actor,before,shape,hullY,body??undefined):"clear";
         if(obstruction!=="clear"){
@@ -247,7 +259,7 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
         }
         // Physical scenery can permanently close a spawned leg. A traffic queue
         // keeps its actors and collision bodies while the way ahead clears.
-        actor.blocked=obstruction==="static"?actor.blocked+dt:0;
+        actor.blocked=!backUp&&obstruction==="static"?actor.blocked+dt:0;
       }
       const {x,y,z,angle,lane}=actor, visible=Boolean(lane), sx=Math.sin(angle),sz=Math.cos(angle);
       const scooter=i%8===5, rickshaw=i%8===1;

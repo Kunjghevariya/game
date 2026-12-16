@@ -136,9 +136,10 @@ for(const {name,rank,waypoints} of [
     let pose={x,z,yaw,y:0};
     for(const [goalX,goalZ] of [...waypoints,waypoints[0]]){
       const route=tourPath(lanes,pose,{x:goalX,z:goalZ},undefined,clearance,rank,true);
-      assert.ok(route?.points?.length>3,`no route to ${goalX}, ${goalZ}`);
-      for(const point of route.points)sectors.add(`${Math.floor(point.x/city.chunkSize)}_${Math.floor(point.z/city.chunkSize)}`);
-      const last=route.points.at(-1),prior=route.points.at(-3);
+      const points=route?.points;
+      assert.ok(points&&points.length>3,`no route to ${goalX}, ${goalZ}`);
+      for(const point of points)sectors.add(`${Math.floor(point.x/city.chunkSize)}_${Math.floor(point.z/city.chunkSize)}`);
+      const last=points.at(-1)!,prior=points.at(-3)!;
       pose={x:last.x,z:last.z,y:last.y,yaw:Math.atan2(last.x-prior.x,last.z-prior.z)};
     }
     assert.ok(sectors.size>=12);
