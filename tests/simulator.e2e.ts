@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { City } from "../game/geo";
+import { serviceSites } from "../game/services";
 
 test.beforeEach(async ({page})=>{
   await page.addInitScript(()=>{
@@ -8,7 +10,15 @@ test.beforeEach(async ({page})=>{
   });
 });
 
-async function boot(page:Page) {
+async function boot(page:Page,options?:{softwareGraphics:"Low"}) {
+  if(options&&process.env.SURAT_E2E_LOW_GRAPHICS==="1"){
+    // Keep rendering enabled on software-backed runners using the game's Low preset.
+    await page.addInitScript(quality=>{
+      const key="surat-settings-v1";
+      const settings=JSON.parse(localStorage.getItem(key)||"{}");
+      if(settings.quality===undefined)localStorage.setItem(key,JSON.stringify({...settings,quality}));
+    },options.softwareGraphics);
+  }
   await page.goto("/");
   await expect(page.getByRole("heading",{name:"Explore Surat."})).toBeVisible();
   await expect(page.locator(".mode-tag .online")).toBeVisible({timeout:40_000});
@@ -83,13 +93,16 @@ test("load real PMTiles, route from search, and start and stop mission activity"
 });
 
 test("pause resumes play and applies weather, time and quality controls",async({page})=>{
-  await boot(page);
+  await boot(page,{softwareGraphics:"Low"});
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog",{name:"Paused"})).toBeVisible();
   await page.getByRole("button",{name:"Resume exploration"}).click();
   await expect(page.getByRole("dialog",{name:"Paused"})).toBeHidden();
   await page.getByRole("button",{name:"Settings",exact:true}).click();
   const settings=page.getByRole("dialog",{name:"Settings"});
+  const medium=settings.getByRole("button",{name:"Medium",exact:true});
+  await medium.click();
+  await expect(medium).toHaveAttribute("aria-pressed","true");
   await settings.getByRole("button",{name:"Low",exact:true}).click();
   await settings.getByRole("button",{name:"Rain",exact:true}).click();
   await expect(settings.getByRole("button",{name:"Rain",exact:true})).toHaveAttribute("aria-pressed","true");
@@ -187,7 +200,7 @@ test("Gujarati and Hindi settings survive reload and photo mode downloads a PNG"
   const faults:string[]=[];
   page.on("pageerror",e=>faults.push(e.message));
   page.on("console",message=>{if(message.type()==="error"&&message.text().includes("Shader Error"))faults.push(message.text());});
-  await boot(page);
+  await boot(page,{softwareGraphics:"Low"});
   await page.getByRole("button",{name:"Settings",exact:true}).click();
   await page.getByRole("button",{name:"ગુજરાતી",exact:true}).click();
   await expect(page.locator("html")).toHaveAttribute("lang","gu");
@@ -213,16 +226,24 @@ test("Gujarati and Hindi settings survive reload and photo mode downloads a PNG"
 
 test("fuel service charges credits and restores the correct vehicle at the station",async({page})=>{
   await page.addInitScript(()=>localStorage.setItem("surat-garage-v2",JSON.stringify({balance:250,fleet:{sports:{fuel:55,condition:88}}})));
-  await boot(page);
+  await boot(page,{softwareGraphics:"Low"});
   await expect(page.locator(".vehicle-status button")).toContainText(/55%|56%/);
+  const {readFile}=await import("node:fs/promises");
+  const city=JSON.parse(await readFile("public/data/city.json","utf8")) as City;
+  const fuelStop=serviceSites(city).find(site=>site.id==="nanpura-fuel");
+  if(!fuelStop)throw new Error("The city data does not include the Nanpura fuel stop");
+  const hud=page.locator(".place-hud");
   await page.keyboard.down("w");
-  await page.waitForTimeout(1850);
-  await page.keyboard.up("w");
+  try{
+    await expect.poll(()=>hud.evaluate((node,[x,z])=>Math.hypot(
+      Number(node.getAttribute("data-world-x"))-x,Number(node.getAttribute("data-world-z"))-z,
+    ),fuelStop.point),{intervals:[100,200,300]}).toBeLessThan(17.5);
+  }finally{await page.keyboard.up("w");}
   await brake(page);
   await page.getByRole("button",{name:"Open services"}).click();
   const service=page.getByRole("dialog",{name:"Services"});
   const station=service.locator(".service-row").filter({hasText:"Nanpura Fuel Stop"});
-  await station.getByRole("button",{name:/Fuel · \d+/}).click({timeout:6000});
+  await station.getByRole("button",{name:/Fuel · \d+/}).click();
   await expect(service.getByText("Fuel purchased",{exact:true})).toBeVisible();
   await expect(service.locator(".service-status")).toContainText("100%");
   await expect(service.locator(".service-status")).toContainText("213");
@@ -289,7 +310,7 @@ test("all eight vehicle assets load and move under their own power",async({page}
   page.on("response",r=>{
     if(r.ok()&&r.url().includes("/models/"))requested.add(new URL(r.url()).pathname);
   });
-  await boot(page);
+  await boot(page,{softwareGraphics:"Low"});
   for(const [name,id] of [
     ["Pulse GT","sports"],["Apex 900","motorcycle"],["Terra X","suv"],["Metro S","sedan"],
     ["Metro H","hatchback"],["Tempo","scooter"],["Surat Auto","rickshaw"],["Tapi Transit","bus"],
@@ -306,7 +327,7 @@ test("all eight vehicle assets load and move under their own power",async({page}
 });
 
 test("independent mixer levels persist, mute stays muted, and reset restores defaults",async({page})=>{
-  await boot(page);
+  await boot(page,{softwareGraphics:"Low"});
   await page.getByRole("button",{name:"Settings",exact:true}).click();
   const settings=page.getByRole("dialog",{name:"Settings"});
   await settings.getByText("Spatial audio mixer",{exact:true}).click();
