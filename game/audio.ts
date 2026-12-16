@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect} from "react";
-import {audioChannels,audioWorld,audibleMaster,spatialSample,rpmCrossfade,recordingRate,boundedAudioCache,type Recording,type AudioChannel} from "./audio-model";
+import {audioChannels,audioWorld,audibleMaster,spatialSample,engineCrossfade,recordingRate,boundedAudioCache,type Recording,type AudioChannel} from "./audio-model";
 import {look} from "./input";
 import {useGame} from "./store";
 
@@ -80,7 +80,7 @@ function riderMixer(context:AudioContext){
         !Number.isFinite(entry.level)||entry.level<0||entry.level>1||!entry.author||!entry.licence||!entry.reference)continue;
       if(entry.slot.startsWith("engine:")&&(!Number.isFinite(entry.rpm)||entry.rpm!<0||entry.rpm!>1))continue;
       const group=recordings.get(entry.slot)??[];
-      if(!group.some(other=>other.rpm===entry.rpm))group.push(entry);
+      if(!group.some(other=>other.rpm===entry.rpm&&other.loadBand===entry.loadBand))group.push(entry);
       recordings.set(entry.slot,group);
     }
     for(const group of recordings.values())group.sort((a,b)=>(a.rpm??0)-(b.rpm??0));
@@ -172,7 +172,7 @@ function riderMixer(context:AudioContext){
       const rate=.59+game.rpm*1.9;
       const gain=game.fuel>0?.13+game.rpm*.18:0;
       if(currentTakes.length){
-        for(const {take,mix:weight} of rpmCrossfade(currentTakes,game.rpm)){
+        for(const {take,mix:weight} of engineCrossfade(currentTakes,game.rpm,game.driveLoad)){
           const key=`player:${take.id}`;
           currentKeys.add(key);
           if(loops.has(key))mix(key,engine,"engine",gain*weight*take.level*(.8+.3*game.driveLoad),recordingRate(take.rpm!,game.rpm));
@@ -184,10 +184,13 @@ function riderMixer(context:AudioContext){
         mix("player:base",engine,"engine",gain,rate,0,5200);
       }
       currentKeys.add("player:load");
-      mix("player:load",engine,"engine",game.fuel>0?game.driveLoad*.13:0,rate*.512,-.03,570+game.rpm*780);
-      mix("tyre",buffer("tyre"),"effects",Math.min(.39,game.slip*.32+(game.braking?game.speed*.0009:0)),.81+game.speed*.005);
+      mix("player:load",engine,"engine",game.fuel>0?game.driveLoad*(currentTakes.some(take=>take.loadBand==="loaded")?.035:.13):0,rate*.512,-.03,570+game.rpm*780);
+      const tyre=recordings.get("effect:tyre")?.[0];
+      if(tyre&&loops.has("tyre"))remove("tyre");
+      const tyreSound=tyre?recorded(tyre).then(value=>value??buffer("tyre")):buffer("tyre");
+      mix(tyre?"recorded:tyre":"tyre",tyreSound,"effects",Math.min(.39,game.slip*.32+(game.braking?game.speed*.0009:0))*(tyre?.level??1),.81+game.speed*.005);
     }else{
-      const tyre=loops.get("tyre");
+      const tyre=loops.get("recorded:tyre")??loops.get("tyre");
       if(tyre)ramp(tyre.gain.gain,0,context);
     }
     for(const [key,voice] of loops){

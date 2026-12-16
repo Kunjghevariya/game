@@ -12,13 +12,16 @@ const {recordings}=JSON.parse(await readFile(project,"utf8"));
 if(!Array.isArray(recordings)||recordings.length>60)throw new Error("Provide up to 60 recordings");
 const files=[],used=new Set();
 for(const entry of recordings){
-  const {id,file,slot,rpm,author,licence,reference,capturedAt,permissionConfirmed}=entry;
+  const {id,file,slot,rpm,loadBand,author,licence,reference,capturedAt,publishedOn,permissionConfirmed}=entry;
+  const validDate=value=>typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
+    !Number.isNaN(Date.parse(value))&&new Date(value).toISOString().startsWith(`${value}T`);
   if(!/^[a-z0-9][a-z0-9-]{1,45}$/.test(id)||!validAssetPath(file)||!/^\.(wav|ogg|mp3)$/.test(extname(file))||
-    !/^(engine:(sports|motorcycle|suv|sedan|scooter|rickshaw|bus)|effect:horn|ambience:(street|river))$/.test(slot)||
+    !/^(engine:(sports|motorcycle|suv|sedan|hatchback|scooter|rickshaw|bus)|effect:(horn|tyre)|ambience:(street|river))$/.test(slot)||
     !["CC0-1.0","CC-BY-4.0","CC-BY-SA-4.0","owned-with-permission"].includes(licence)||!author?.trim()||!reference?.trim()||
-    !/^\d{4}-\d{2}-\d{2}$/.test(capturedAt)||permissionConfirmed!==true)throw new Error("Invalid recording, slot or dated publication permission");
+    (!validDate(capturedAt)&&!validDate(publishedOn))||permissionConfirmed!==true)throw new Error("Invalid recording, slot or dated publication permission");
   if(slot.startsWith("engine:")&&(!Number.isFinite(rpm)||rpm<0||rpm>1))throw new Error("Engine takes require normalized RPM in [0, 1]");
-  const key=`${slot}:${rpm??"single"}`;
+  if(loadBand!==undefined&&(!slot.startsWith("engine:")||!["light","loaded"].includes(loadBand)))throw new Error("Load banks apply to engine recordings only");
+  const key=`${slot}:${rpm??"single"}:${loadBand??"default"}`;
   if(used.has(key)||used.has(id))throw new Error("Duplicate recording ID or RPM for slot");
   used.add(id);used.add(key);
   const path=await realpath(resolve(base,file));
@@ -35,7 +38,7 @@ for(const entry of recordings){
   if(!Number.isFinite(measured)||measured>-.8)throw new Error("Normalize each recording below -0.8 dBFS before import");
   const digest=createHash("sha256").update(await readFile(path)).digest("hex").slice(0,12);
   const level=Number.isFinite(entry.level)?Math.min(1,Math.max(.05,entry.level)): .8;
-  files.push({path,metadata:{id,file:`${id}-${digest}${extname(file)}`,slot,rpm,level,author,licence,reference,capturedAt,peakDb:measured,duration:+info.format.duration}});
+  files.push({path,metadata:{id,file:`${id}-${digest}${extname(file)}`,slot,rpm,loadBand,level,author,licence,reference,capturedAt,publishedOn,peakDb:measured,duration:+info.format.duration}});
 }
 if(!process.argv.includes("--dry-run")){
   await mkdir(output,{recursive:true});

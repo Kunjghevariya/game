@@ -1,1 +1,69 @@
-{"schema":1,"recordings":[]}
+{
+  "schema": 1,
+  "recordings": [
+    {
+      "id": "peugeot-107-idle-reference",
+      "file": "peugeot-107-idle-reference-4be7a7ddf0ab.ogg",
+      "slot": "engine:sedan",
+      "rpm": 0.19,
+      "loadBand": "light",
+      "level": 0.82,
+      "author": "Joseph SARDIN",
+      "licence": "CC0-1.0",
+      "reference": "https://bigsoundbank.com/small-gasoline-engine-s0966.html",
+      "publishedOn": "2018-02-07",
+      "peakDb": -4.5,
+      "duration": 3.8465
+    },
+    {
+      "id": "peugeot-107-driving-reference",
+      "file": "peugeot-107-driving-reference-e14d48731558.ogg",
+      "slot": "engine:sedan",
+      "rpm": 0.52,
+      "loadBand": "loaded",
+      "level": 0.74,
+      "author": "Joseph SARDIN",
+      "licence": "CC0-1.0",
+      "reference": "https://bigsoundbank.com/car-on-a-road-s1286.html",
+      "publishedOn": "2019-04-09",
+      "peakDb": -2.9,
+      "duration": 3.8265
+    },
+    {
+      "id": "recorded-car-horn",
+      "file": "recorded-car-horn-65ac94fe979c.ogg",
+      "slot": "effect:horn",
+      "level": 0.82,
+      "author": "DenisChardonnet",
+      "licence": "CC0-1.0",
+      "reference": "https://bigsoundbank.com/recent-car-horn-2-s0258.html",
+      "publishedOn": "2007-03-30",
+      "peakDb": -6.9,
+      "duration": 1.613604
+    },
+    {
+      "id": "recorded-tyre-squeal",
+      "file": "recorded-tyre-squeal-6ff47b4c5eb3.ogg",
+      "slot": "effect:tyre",
+      "level": 0.64,
+      "author": "Dorian CLAIR",
+      "licence": "CC0-1.0",
+      "reference": "https://bigsoundbank.com/screeching-tires-4-s2371.html",
+      "publishedOn": "2021-05-06",
+      "peakDb": -4.9,
+      "duration": 3.0465
+    },
+    {
+      "id": "recorded-crossroads-reference",
+      "file": "recorded-crossroads-reference-94f0b0eff646.ogg",
+      "slot": "ambience:street",
+      "level": 0.63,
+      "author": "Joseph SARDIN",
+      "licence": "CC0-1.0",
+      "reference": "https://bigsoundbank.com/street-and-roads-s0608.html",
+      "publishedOn": "2013-01-05",
+      "peakDb": -16.7,
+      "duration": 30.2065
+    }
+  ]
+}

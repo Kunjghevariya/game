@@ -9,7 +9,7 @@ type Coordinate = [number,number];
 type Corridor = {id:string;name:string;bbox:Box;metres:number;line:Coordinate[];source:{record:string};footprints:{key:string;center:Coordinate;outline:Coordinate[];heightSource:number}[]};
 type Coverage = {observedAt:string;bounds:Box;mapillary:{status:string;requestedCells:number;cells:{bbox:Box;status:string;count:number}[];
   summary:null|{imageCount:number;sequenceCount:number;earliest:string|null;latest:string|null;facadeVisibility:{reviewed:number;visible:number;unknown:number};continuity:{longestMeters:number}[]}};
-  kartaview:{samples:{lat:number;lng:number;radius:number;status:string;pageCount:number|null}[]};
+  kartaview:{samples:{lat:number;lng:number;radius:number;status:string;pageCount:number|null}[]};kartaviewObservedAt?:string;
   surveyedReconstructions:number;photoVerifiedFacades:number;verifiedStorefronts:number};
 
 const defaultProject = (c:Corridor):CaptureProject => ({schema:1,id:c.id,title:c.name,bbox:c.bbox,medium:captureMedia[0],
@@ -203,11 +203,11 @@ export function CaptureStudio({city,corridor,initialReport}:{city:Box;corridor:C
         <a className={styles.jump} href="#capture"><Camera size={18}/> Prepare a capture</a></section>
       <section aria-label="Imagery coverage" className={styles.dashboard}>
         <article className={styles.card}><span><MapPin size={17}/> Mapillary</span><strong>{mapillary?mapillary.imageCount.toLocaleString("en-IN"):"Unmeasured"}</strong>
-          <p>{mapillary?`${mapillary.sequenceCount} sequences · ${mapillary.facadeVisibility.visible} reviewed visible facades`:report.mapillary.status==="credential-required"?"API credential required to query coverage.":"No verified inventory result."}</p>
+          <p>{mapillary?`${mapillary.sequenceCount} sequences · ${mapillary.facadeVisibility.visible} frames with visible facade detail`:report.mapillary.status==="credential-required"?"API credential required to query coverage.":"No verified inventory result."}</p>
           {mapillary&&<p>{suratDate(mapillary.earliest)} to {suratDate(mapillary.latest)}. {mapillary.facadeVisibility.unknown} images await facade review.</p>}
-          {report.mapillary.cells.length>0&&<p>{report.mapillary.cells.filter(cell=>cell.status==="complete").length}/{report.mapillary.requestedCells} cells inventoried · longest sampled sequence {mapillary?.continuity[0]?.longestMeters??0} m</p>}
+          {report.mapillary.cells.length>0&&<p>{report.mapillary.cells.filter(cell=>cell.status==="complete").length}/{report.mapillary.requestedCells} cells inventoried · longest sampled sequence {Math.max(0,...(mapillary?.continuity??[]).map(sequence=>sequence.longestMeters))} m</p>}
           <label className={styles.file}><span>Load coverage JSON</span><input aria-label="Load coverage JSON" type="file" accept=".json" onChange={e=>{const file=e.target.files?.[0];if(file)void importCoverage(file);e.target.value="";}}/></label></article>
-        <article className={styles.card}><span><Camera size={17}/> KartaView samples</span><strong>{report.kartaview.samples.reduce((sum,sample)=>sum+(sample.pageCount??0),0)}</strong><p>Images returned on the first page in {report.kartaview.samples.filter(s=>s.status==="sampled").length} sampled 500 m radius areas.</p><a href="/v4/imagery-coverage.json">Open published coverage data</a></article>
+        <article className={styles.card}><span><Camera size={17}/> KartaView samples</span><strong>{report.kartaview.samples.reduce((sum,sample)=>sum+(sample.pageCount??0),0)}</strong><p>Images returned on the first page in {report.kartaview.samples.filter(s=>s.status==="sampled").length} sampled 500 m radius areas on {suratDate(report.kartaviewObservedAt??report.observedAt)}.</p><a href="/coverage">Open published coverage data</a></article>
         <article className={styles.card}><span><Layers size={17}/> Surveyed reconstructions</span><strong>{report.surveyedReconstructions}</strong><p>{report.photoVerifiedFacades} photo-verified facades · {report.verifiedStorefronts} verified storefronts</p><p>Evidence collected {suratDate(report.observedAt)}</p></article>
       </section>
       <details className={`${styles.panel} ${styles.coverage}`}><summary>Geographic coverage and confidence</summary>

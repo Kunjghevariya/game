@@ -46,7 +46,8 @@ export function spatialSample(ear:Listener,emitter:Emitter,reach:number){
 
 export type Recording = {
   id:string; file:string; slot:string; rpm?:number; level:number;
-  author:string; licence:string; reference:string; capturedAt:string;
+  author:string; licence:string; reference:string; capturedAt?:string; publishedOn?:string;
+  loadBand?:"light"|"loaded";
 };
 
 export function rpmCrossfade(takes:Recording[], rpm:number) {
@@ -58,6 +59,16 @@ export function rpmCrossfade(takes:Recording[], rpm:number) {
   const left=takes[right-1],next=takes[right];
   const fraction=(at-left.rpm!)/(next.rpm!-left.rpm!);
   return [{take:left,mix:Math.cos(fraction*Math.PI/2)},{take:next,mix:Math.sin(fraction*Math.PI/2)}];
+}
+
+export function engineCrossfade(takes:Recording[],rpm:number,load:number){
+  const light=takes.filter(take=>take.loadBand!=="loaded"), loaded=takes.filter(take=>take.loadBand==="loaded");
+  if(!light.length||!loaded.length)return rpmCrossfade(takes,rpm);
+  const amount=normalizedLevel(load,0)*Math.PI/2;
+  return [
+    ...rpmCrossfade(light,rpm).map(voice=>({...voice,mix:voice.mix*Math.cos(amount)})),
+    ...rpmCrossfade(loaded,rpm).map(voice=>({...voice,mix:voice.mix*Math.sin(amount)})),
+  ].filter(voice=>voice.mix>.002);
 }
 
 export function recordingRate(recorded:number, target:number) {

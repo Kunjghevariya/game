@@ -1,0 +1,6 @@
+{
+  "479436733303026": {"creator":"anupam","facadeVisible":false,"usable":false,"evidence":"Indoor framed portrait. No road or external facade."},
+  "886019296888981": {"creator":"maheshika","facadeVisible":true,"usable":false,"evidence":"Partial building exterior through a side window with foreground occlusion. No overlapping exterior views in the sequence."},
+  "986018633010539": {"creator":"maheshika","facadeVisible":false,"usable":false,"evidence":"Seat and cabin obscure the exterior. No usable facade detail."},
+  "1200814194292025": {"creator":"maheshika","facadeVisible":false,"usable":false,"evidence":"Vehicle footwell and cabin. No facade."}
+}

@@ -24,7 +24,7 @@ test("capture workspace maps footprints and exports a local reviewed image and d
   page.on("request",request=>{if(!request.url().startsWith(new URL(baseURL!).origin))external.push(request.url());});
   await page.goto("/capture");
   await expect(page.getByRole("heading",{name:"Capture workspace"})).toBeVisible();
-  await expect(page.getByText("Unmeasured",{exact:true})).toBeVisible();
+  await expect(page.getByText(/99\/99 cells inventoried/)).toBeVisible();
   await page.getByRole("button",{name:"Mapped footprint 1",exact:true}).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByText("1 footprints selected")).toBeVisible();
