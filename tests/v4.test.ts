@@ -122,3 +122,25 @@ test("indexed route clearance finds buildings across a bucket and decks across a
   assert.equal(clear(255,27,0),3);
   assert.ok(clear(255,27,0,true)<0);
 });
+
+for(const {name,rank,waypoints} of [
+  {name:"residential",rank:0,waypoints:[[180,135],[-503,184],[-20,120],[370,-250]]},
+  {name:"arterial",rank:2,waypoints:[[-37,-214],[214,-268],[-245,370],[278,-155],[-94,746.1]]},
+]){
+  test(`the ${name} endurance itinerary has a checked return across streamed sectors`,async()=>{
+    const {tourNetwork,tourPath,tourClearance}=await import("../scripts/drive-tour.mjs");
+    const lanes=tourNetwork(JSON.parse(readFileSync("public/data/roads.json","utf8")));
+    const clearance=tourClearance(city,(id:string)=>JSON.parse(readFileSync(`public/data/chunks/${id}.json`,"utf8")));
+    const [x,z,yaw]=city.spawn;
+    const sectors=new Set<string>();
+    let pose={x,z,yaw,y:0};
+    for(const [goalX,goalZ] of [...waypoints,waypoints[0]]){
+      const route=tourPath(lanes,pose,{x:goalX,z:goalZ},undefined,clearance,rank,true);
+      assert.ok(route?.points?.length>3,`no route to ${goalX}, ${goalZ}`);
+      for(const point of route.points)sectors.add(`${Math.floor(point.x/city.chunkSize)}_${Math.floor(point.z/city.chunkSize)}`);
+      const last=route.points.at(-1),prior=route.points.at(-3);
+      pose={x:last.x,z:last.z,y:last.y,yaw:Math.atan2(last.x-prior.x,last.z-prior.z)};
+    }
+    assert.ok(sectors.size>=12);
+  });
+}

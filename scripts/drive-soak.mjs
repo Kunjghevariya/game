@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import {readFileSync} from "node:fs";
-import { mkdir,readFile,writeFile } from "node:fs/promises";
+import { mkdir,readFile,rename,writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { performance } from "node:perf_hooks";
 import { tourNetwork,tourPath,followTour,tourClearance } from "./drive-tour.mjs";
@@ -80,8 +80,13 @@ function surveyedCourse(start,first){
 const browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL||"chrome",args:[
   "--enable-webgl","--ignore-gpu-blocklist","--enable-precise-memory-info","--js-flags=--expose-gc",
 ]});
-const report={targetSeconds:seconds,hostGaps:[],samples:[],sectors:[],meters:0,movingSeconds:0,resets:0,recoveries:0,errors:[]};
+const report={status:"running",targetSeconds:seconds,hostGaps:[],samples:[],sectors:[],meters:0,movingSeconds:0,resets:0,recoveries:0,errors:[]};
 await mkdir(dirname(out),{recursive:true});
+async function writeReport(){
+  const pending=`${out}.${process.pid}.tmp`;
+  await writeFile(pending,JSON.stringify(report,null,2)+"\n");
+  await rename(pending,out);
+}
 try{
   const page=await browser.newPage({viewport:{width:1440,height:900}});
   page.on("pageerror",error=>report.errors.push(error.message));
@@ -233,9 +238,10 @@ try{
   const clearance=tour||residentialShuttle?tourClearance(city,
     cell=>JSON.parse(readFileSync(`public/data/chunks/${cell}.json`,"utf8"))):undefined;
   const goals=arterial?[{label:"Northbound arterial",x:-37,z:-214},{label:"Central eastbound connector",x:214,z:-268},
-    {label:"Southbound arterial",x:-245,z:370},{label:"Eastern arterial link",x:278,z:-155}]:[
+    {label:"Southbound arterial",x:-245,z:370},{label:"Eastern arterial link",x:278,z:-155},
+    {label:"Southern Surat arterial",x:-94,z:746.1}]:[
     {label:"Old-city residential approach",x:180,z:135},{label:"Nanpura",x:-503,z:184},
-    {label:"Central Surat connecting street",x:-20,z:120},{label:"Eastern residential streets",x:455,z:325}];
+    {label:"Central Surat connecting street",x:-20,z:120},{label:"Eastern neighbourhood approach",x:370,z:-250}];
   // This separate test route bypasses the overlapping inferred ramp around
   // 21.194 N, 72.799 E; it does not subtract roads from the playable city.
   const ramp={x:(72.799-city.origin[0])*city.scale[0],z:(city.origin[1]-21.194)*city.scale[1]};
@@ -335,7 +341,6 @@ try{
       report.wallSeconds=(now-start)/1000;
       report.sectors=[...cells];
       report.modeExit={position:[p.x,p.z,p.y],notice:p.notice,reason:"The simulator left driving mode"};
-      await writeFile(out,JSON.stringify(report,null,2)+"\n");
       throw new Error(report.modeExit.reason);
     }
     if(activeSeconds(now)>=seconds)break;
@@ -352,7 +357,6 @@ try{
       report.wallSeconds=(now-start)/1000;
       report.sectors=[...cells];
       report.stall={position:[p.x,p.z],gear:p.gear,nearby:p.traffic,control,reason:"No sustained route progress for 120 active seconds"};
-      await writeFile(out,JSON.stringify(report,null,2)+"\n");
       throw new Error(report.stall.reason);
     }
     if(process.env.SOAK_CAPTURE&&!captured&&path&&dist(p,origin)>68){
@@ -457,7 +461,7 @@ try{
         report.wallSeconds=(now-start)/1000;
         report.sectors=[...cells];
         report.stall={player:p,index:course.index,reverse:course.reverse,control,reason:"The shuttle stopped making progress on the mapped course."};
-        await writeFile(out,JSON.stringify(report,null,2)+"\n");
+        await writeReport();
         await page.screenshot({path:out.replace(/\.json$/,"-stall.png")});
         throw new Error(report.stall.reason);
       }
@@ -513,7 +517,7 @@ try{
       report.chunkRequests=chunkTimes.length;
       const times=[...chunkTimes].sort((a,b)=>a-b);
       report.sectorMedianMs=times[Math.floor(times.length*.5)];report.sectorP95Ms=times[Math.floor(times.length*.95)];
-      await writeFile(out,JSON.stringify(report,null,2)+"\n");
+      await writeReport();
       console.log(JSON.stringify({seconds:Math.round(report.actualSeconds),sectors:cells.size,meters:Math.round(report.meters),speed:p.speed,resets:report.resets,recoveries:report.recoveries,afterGc:sample.afterGcMiB}));
     }
     await page.waitForTimeout(115);
@@ -526,9 +530,15 @@ try{
   report.wallSeconds=(performance.now()-start)/1000;
   report.sectors=[...cells];
   const rendered=report.samples.some(sample=>sample.renderer&&sample.draws>0&&sample.fps>0);
-  await writeFile(out,JSON.stringify(report,null,2)+"\n");
   if(!rendered||report.actualSeconds<seconds||report.meters<seconds*.8||report.sectors.length<3||report.errors.length||report.automaticRecoveries||
     (path&&(report.movingSeconds<seconds*.70||course.legs<2))||
     (tour&&seconds>=1800&&(!allowRestart&&report.resets!==0||report.movingSeconds<seconds*.60||cells.size<12||new Set(report.tour.completed).size<3)))
     throw new Error("The lap did not meet the driving, streaming or correctness thresholds. See the report.");
+  report.status="passed";
+  await writeReport();
+} catch(error){
+  report.status="failed";
+  report.failure=error instanceof Error?error.message:String(error);
+  await writeReport();
+  throw error;
 } finally{await browser.close();}

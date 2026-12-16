@@ -13,7 +13,15 @@
 
 ## Workstation and reconstruction
 
-The local host is an Apple M3 with 8 GiB of unified memory on macOS 27.2.1. Homebrew confirmed FFmpeg 9.1 and installed COLMAP 4.2.1 without GPU support. Blender 5.3.1 ran the existing exporter and generated separate visual and collision GLBs from a procedural scene. The QGIS download alone is 1.82 GB before extraction. Installation remains pending while free space is about 1.8 GiB. The inventory and terrain import work locally without paid compute.
+The local host is an Apple M3 with 8 GiB of unified memory on macOS 27.2.1. Homebrew confirmed FFmpeg 9.1 and installed COLMAP 4.2.1 without GPU support. Blender 5.3.1 ran the existing exporter and generated separate visual and collision GLBs from a procedural scene. Homebrew's QGIS 4.4.0 download is 1.82 GB and its disk image describes a 5.57 GB logical volume. That volume size includes the disk image filesystem. The Mac had about 2.0 GiB free during verification, so staging the download and copying the application remain blocked. The inventory and terrain import work locally without paid compute. [QGIS macOS installation guide](https://www.qgis.org/resources/installation-guide/)
+
+```sh
+brew install colmap ffmpeg
+brew install --cask blender qgis
+colmap -h
+ffmpeg -version
+/Applications/Blender.app/Contents/MacOS/Blender --version
+```
 
 The default CPU matcher aborted in FAISS on the installed COLMAP build. The optional brute-force matcher registered all seven procedural fixture images and exported a sparse cloud with 5,661 points. The mean reprojection error was 0.276 px on that fixture. The measured count of reconstructed Surat buildings remains zero. [COLMAP matcher option](https://github.com/colmap/colmap/blob/main/src/colmap/feature/sift.h) · [CPU smoke-test evidence](evidence/colmap-cpu-sparse.json)
 

@@ -2,7 +2,7 @@
 
 ## Production and gameplay
 
-The updated production build generated `/`, `/capture` and `/coverage`. TypeScript completed without errors. The unit suite passed 72 checks, including the building sweep for all eight vehicles, level-separated routing, traffic yielding, roadside placement and terrain encoding. All 25 Playwright checks passed in installed Chrome on the Apple M3 with the endurance browsers closed. The suite exercised all eight vehicle models under power, a mission, walking, drone flight, camera modes, weather, the map and GPS, the diagnostics overlay, audio and 390-pixel touch controls.
+The updated production build generated `/`, `/capture` and `/coverage`. TypeScript completed without errors. The unit suite passed 75 checks, including the building sweep for all eight vehicles, level-separated routing, traffic yielding, roadside placement, terrain encoding and both endurance itineraries. All 25 Playwright checks passed in installed Chrome on the Apple M3 with the endurance browsers closed. The suite exercised all eight vehicle models under power, a mission, walking, drone flight, camera modes, weather, the map and GPS, the diagnostics overlay, audio and 390-pixel touch controls.
 
 An earlier browser run overlapped two endurance sessions and timed out waiting for gameplay readiness. The full suite passed in isolation. A later concurrent check encountered `ENOSPC` while writing its result. The three V5-specific checks passed after the endurance browsers closed and disposable builds were removed.
 
@@ -40,7 +40,7 @@ The Gopipura tour followed a road component with no validated forward route to i
 
 The bounded bridge and residential courses also ended on unresolved progress failures while reversing. The bridge run covered 292 m in 98.5 active seconds. The residential run covered 742 m in 201.3 active seconds, including a forward leg through 108 m of narrow mapped road. The production traffic model now treats reversing vehicles as approaching obstructions and keeps co-located endpoints at different heights on separate traffic nodes. [Bridge course](evidence/bridge-bounded-interrupted.json) · [Residential course](evidence/residential-bounded-interrupted.json)
 
-The longest residential attempt reached all three area waypoints and spent 626.1 active seconds above 5 km/h. At the final stall, the log placed a stopped actor 2.58 m ahead and another stopped actor behind the player's hatchback. No Rapier contact trace established the original collision. The direct arterial retry reached its first waypoint, then stopped making progress on the rejoin. Both final retries triggered the harness timeout after 120 active seconds without sustained progress. The 30-minute target remains unmet on both route types.
+The longest residential attempt in that set reached all three area waypoints and spent 626.1 active seconds above 5 km/h. At the final stall, the log placed a stopped actor 2.58 m ahead and another stopped actor behind the player's hatchback. No Rapier contact trace established the original collision. The direct arterial retry reached its first waypoint, then stopped making progress on the rejoin. Both retries triggered the harness timeout after 120 active seconds without sustained progress.
 
 The longest residential run requested 52 sectors and recorded a 136 ms median and 873 ms p95 response latency for those requests. These endurance samples include contention between two Chrome sessions on the M3. The logged gaps are delays between telemetry samples. They can include route planning, host scheduling and browser pressure. The short isolated benchmark above measures a different workload.
 
@@ -70,9 +70,11 @@ After the tree-placement fix, the arterial retry passed the affected carriageway
 
 The arterial retry fetched 63 sectors with 41.9 ms p95 request latency on the local server. The residential retry fetched 52 with 11.9 ms p95. Both used the Apple M3 Metal renderer. [Gandhi Bag stall](evidence/arterial-v5-gandhi-bag-interrupted.json) · [Residential queue trace](evidence/residential-v5-queue-interrupted.json)
 
+The eastern residential checkpoint now joins a clearance-checked return. The arterial itinerary includes a southern through-route. The route tests validate the complete planned sequence back to the first waypoint and cover at least 12 sectors in each case. The endurance runner records live results separately and replaces each report atomically. Put the output under `.captures` to preserve the latest checkpoint through a restart.
+
 ```sh
-SOAK_URL=http://localhost:3150 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_ARTERIAL=1 node scripts/drive-soak.mjs
-SOAK_URL=http://localhost:3150 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_VEHICLE='Metro H' node scripts/drive-soak.mjs
+SOAK_REPORT=.captures/endurance/arterial.json SOAK_URL=http://localhost:3150 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_ARTERIAL=1 node scripts/drive-soak.mjs
+SOAK_REPORT=.captures/endurance/residential.json SOAK_URL=http://localhost:3150 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_VEHICLE='Metro H' node scripts/drive-soak.mjs
 ```
 
 ## Asset evidence
