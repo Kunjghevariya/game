@@ -28,7 +28,7 @@ export default function Scene({city,loader}: {city:City;loader:ChunkLoader}) {
   const paused=useGame(s=>s.paused);
   const debug=useGame(s=>s.roadInspection&&s.inspectionColliders);
   const preset=presets[quality];
-  const [sectors,setSectors]=useState<Chunk[]>([]);
+  const [sectors,setSectors]=useState<[string,Chunk][]>([]);
   return <SceneBoundary><Canvas
     dpr={[.65,preset.dpr]} shadows={preset.shadows>0?{type:PCFShadowMap}:false}
     camera={{fov:62,near:.16,far:740,position:[city.spawn[0],4,city.spawn[1]-10]}}
@@ -41,7 +41,7 @@ export default function Scene({city,loader}: {city:City;loader:ChunkLoader}) {
       <Physics gravity={[0,-9.81,0]} timeStep={fixedStep} maxCcdSubsteps={4} numSolverIterations={6} paused={paused} colliders={false} debug={debug}>
         <CityWorld city={city} loader={loader} onSectors={setSectors}/>
         <Player city={city} loader={loader}/>
-        <Traffic chunks={sectors} loader={loader}/>
+        <Traffic chunks={sectors} city={city} loader={loader}/>
       </Physics>
     </Suspense>
   </Canvas></SceneBoundary>;

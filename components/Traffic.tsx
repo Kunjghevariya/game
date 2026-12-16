@@ -5,12 +5,12 @@ import { useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidB
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as T from "three";
 import type { ChunkLoader } from "@/game/chunks";
-import type { Chunk, Road } from "@/game/geo";
+import type { Chunk, City, Road } from "@/game/geo";
 import { audioWorld } from "@/game/audio-model";
 import { presets, useGame, vehicles } from "@/game/store";
-import { canCross, canEnterJunction, followingSpeed, junctionAspect, needsJunctionReservation, oncomingYieldOffset, overlapsRecovery, shouldBackUpAtCrossing, trafficDiagnostics, trafficLaneOffset, trafficVehicleScale } from "@/game/traffic-rules";
+import { canCross, canEnterJunction, followingSpeed, junctionAspect, needsJunctionReservation, oncomingYieldOffset, overlapsRecovery, shouldBackUpAtCrossing, throughTrafficLanes, trafficDiagnostics, trafficLaneOffset, trafficVehicleScale } from "@/game/traffic-rules";
 
-type Lane = {id:string;road:Road; from:Node; to:Node; angle:number; length:number; reverse:boolean};
+type Lane = {id:string;road:Road; from:Node; to:Node; angle:number; length:number; reverse:boolean; through:boolean};
 type Node = {id:string;x:number; z:number; y:number; lanes:Lane[]; incoming:number; signal:boolean};
 type Actor = {lane:Lane|null; t:number; speed:number; seed:number; x:number;y:number;z:number;angle:number;braking:boolean;side:number;lastCross:string;stride:number;crossing:{x:number;z:number;toX:number;toZ:number;t:number}|null;blocked:number;laneOffset:number};
 const carCount=32, walkingCount=16, junctionCount=20;
@@ -24,10 +24,21 @@ const brakeOn=new T.Color("#ff4b3c"),brakeOff=new T.Color("#ab3e3b");
 const makeActor=(i:number):Actor=>({lane:null,t:0,speed:0,seed:7141+i*17329,x:0,y:0,z:0,angle:0,braking:false,side:1,lastCross:"",stride:0,crossing:null,blocked:0,laneOffset:0});
 const random=(a:Actor)=>{a.seed=(Math.imul(a.seed,1664525)+1013904223)>>>0;return a.seed/4294967296;};
 
-function graph(chunks:Chunk[]) {
+function graph(chunks:[string,Chunk][],city:City) {
   const nodes:Node[]=[], lanes:Lane[]=[];
   const locations=new Map<string,Node[]>();
   const index=new Map<string,Lane>();
+  const loaded=new Set(chunks.map(([id])=>id)),known=new Set(city.chunks);
+  function leavesLoadedArea({to:{x,z}}:Lane){
+    const margin=24,size=city.chunkSize;
+    for(let col=Math.floor((x-margin)/size);col<=Math.floor((x+margin)/size);col++){
+      for(let row=Math.floor((z-margin)/size);row<=Math.floor((z+margin)/size);row++){
+        const id=`${col}_${row}`;
+        if(known.has(id)&&!loaded.has(id))return true;
+      }
+    }
+    return false;
+  }
   function node(x:number,z:number,y:number){
     const location=`${Math.round(x*.72)},${Math.round(z*.72)}`;
     const levels=locations.get(location)??[];
@@ -38,7 +49,7 @@ function graph(chunks:Chunk[]) {
     levels.push(n);locations.set(location,levels);nodes.push(n);
     return n;
   }
-  for(const chunk of chunks)for(const road of chunk.r){
+  for(const [,chunk] of chunks)for(const road of chunk.r){
     if(road[7]<0)continue;
     const a=node(road[0],road[1],road[5]),b=node(road[2],road[3],road[6]);
     const length=Math.hypot(b.x-a.x,b.z-a.z);
@@ -46,11 +57,12 @@ function graph(chunks:Chunk[]) {
     function lane(from:Node,to:Node,reverse:boolean){
       if(from.lanes.some(l=>l.to===to))return;
       const id=from.id+">"+to.id;
-      const l={id,road,from,to,length,reverse,angle:Math.atan2(to.x-from.x,to.z-from.z)};
+      const l={id,road,from,to,length,reverse,angle:Math.atan2(to.x-from.x,to.z-from.z),through:false};
       from.lanes.push(l);to.incoming++;lanes.push(l);index.set(id,l);
     }
     lane(a,b,false);if(!road[8])lane(b,a,true);
   }
+  for(const lane of throughTrafficLanes(lanes,leavesLoadedArea))lane.through=true;
   const junctions=nodes.filter(node=>{
     node.signal=node.y<.28&&node.lanes.length>=3&&node.lanes.filter(lane=>lane.road[7]>=2).length>=2;
     return node.signal;
@@ -71,7 +83,7 @@ function advance(a:Actor,delta:number,person:boolean,halfWidth=.81){
   const l=a.lane!;
   a.t+=a.speed*delta/l.length;
   if(a.t>=1){
-    const options=l.to.lanes.filter(next=>next.to!==l.from&&(!person||next.road[7]<4));
+    const options=l.to.lanes.filter(next=>next.to!==l.from&&(person?next.road[7]<4:next.through));
     const straight=options.filter(next=>Math.cos(next.angle-l.angle)>.68);
     const choices=straight.length&&random(a)<.66?straight:options;
     a.lane=choices[Math.floor(random(a)*choices.length)]??l.to.lanes.find(next=>next.to===l.from)??null;
@@ -91,12 +103,12 @@ function mesh(ref:RefObject<T.InstancedMesh|null>,count:number,geometry:React.Re
   return <instancedMesh ref={ref} args={[undefined,undefined,count]} frustumCulled={false} count={0}>{geometry}{material}</instancedMesh>;
 }
 
-export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
+export function Traffic({chunks,city,loader}:{chunks:[string,Chunk][];city:City;loader:ChunkLoader}){
   const cars=useRef<T.InstancedMesh>(null),glass=useRef<T.InstancedMesh>(null),front=useRef<T.InstancedMesh>(null),rear=useRef<T.InstancedMesh>(null);
   const peds=useRef<T.InstancedMesh>(null),heads=useRef<T.InstancedMesh>(null), poles=useRef<T.InstancedMesh>(null),bulbs=useRef<T.InstancedMesh>(null),stripes=useRef<T.InstancedMesh>(null);
   const carPool=useRef(Array.from({length:carCount},(_,i)=>makeActor(i))),pedPool=useRef(Array.from({length:walkingCount},(_,i)=>makeActor(i+90)));
   const active=useRef({cars:[] as Lane[],walking:[] as Lane[],junctions:[] as Node[], onRoad:[] as Lane[], refresh:100, sim:0});
-  const roadMap=useMemo(()=>graph(chunks),[chunks]);
+  const roadMap=useMemo(()=>graph(chunks,city),[chunks,city]);
   const limbs=useRef<T.InstancedMesh>(null), tyres=useRef<T.InstancedMesh>(null);
   const link=(actor:Actor)=>{
     if(actor.lane)actor.lane=roadMap.index.get(actor.lane.id)??null;
@@ -164,9 +176,9 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
       const fx=Math.sin(state.yaw),fz=Math.cos(state.yaw);
       for(const lane of roadMap.lanes){
         const d=Math.hypot(lane.from.x-px,lane.from.z-pz);
-        if(d>19&&d<136&&lane.road[7]>=1)a.cars.push(lane);
+        if(d>19&&d<136&&lane.road[7]>=1&&lane.through)a.cars.push(lane);
         const dx=lane.from.x-px, dz=lane.from.z-pz, ahead=dx*fx+dz*fz;
-        if(ahead>30&&ahead<108&&Math.abs(dx*fz-dz*fx)<14&&lane.road[7]>=2)a.onRoad.push(lane);
+        if(ahead>30&&ahead<108&&Math.abs(dx*fz-dz*fx)<14&&lane.road[7]>=2&&lane.through)a.onRoad.push(lane);
         if(d>12&&d<95&&lane.road[7]>=0&&lane.road[7]<=3)a.walking.push(lane);
       }
       a.onRoad.sort((l,r)=>Math.hypot(l.from.x-px,l.from.z-pz)-Math.hypot(r.from.x-px,r.from.z-pz));

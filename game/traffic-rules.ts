@@ -16,6 +16,32 @@ export function needsJunctionReservation(incoming:number,outgoing:number) {
   return outgoing>=3||incoming>=2&&outgoing===1;
 }
 
+type TrafficLink<L>={from:{lanes:L[]};to:{lanes:L[]}};
+
+export function throughTrafficLanes<L extends TrafficLink<L>>(lanes:L[],leavesLoadedArea:(lane:L)=>boolean=()=>false) {
+  const approaches=new Map<TrafficLink<L>["to"],L[]>();
+  const exits=new Map<L,number>();
+  const closed:L[]=[];
+  for(const lane of lanes){
+    const arriving=approaches.get(lane.to)??[];
+    if(!approaches.has(lane.to))approaches.set(lane.to,arriving);
+    arriving.push(lane);
+    const count=lane.to.lanes.filter(next=>next.to!==lane.from).length+Number(leavesLoadedArea(lane));
+    exits.set(lane,count);
+    if(!count)closed.push(lane);
+  }
+  for(let index=0;index<closed.length;index++){
+    const lane=closed[index];
+    for(const approach of approaches.get(lane.from)??[]){
+      if(approach.from===lane.to)continue;
+      const count=exits.get(approach)!-1;
+      exits.set(approach,count);
+      if(!count)closed.push(approach);
+    }
+  }
+  return new Set(lanes.filter(lane=>exits.get(lane)!>0));
+}
+
 export function followingSpeed(currentLimit:number,gap:number,otherSpeed:number) {
   return Math.min(currentLimit,Math.max(0,otherSpeed*.58+(gap-4.8)*.92));
 }

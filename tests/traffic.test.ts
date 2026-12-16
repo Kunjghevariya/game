@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canCross, canEnterJunction, followingSpeed, junctionAspect, leftHandOffset, needsJunctionReservation, oncomingYieldOffset, overlapsRecovery, protectRecovery, shouldBackUpAtCrossing, trafficLaneOffset } from "../game/traffic-rules";
+import { canCross, canEnterJunction, followingSpeed, junctionAspect, leftHandOffset, needsJunctionReservation, oncomingYieldOffset, overlapsRecovery, protectRecovery, shouldBackUpAtCrossing, throughTrafficLanes, trafficLaneOffset } from "../game/traffic-rules";
 
 test("left-hand lane offset preserves separation and keeps single carriageways nearer the center",()=>{
   assert.ok(leftHandOffset(9,false)>0);
@@ -31,6 +31,21 @@ test("two one-way carriageways merging into a single lane reserve the junction",
   assert.equal(needsJunctionReservation(1,1),false);
   assert.equal(needsJunctionReservation(2,2),false);
   assert.equal(needsJunctionReservation(3,3),true);
+});
+
+test("through traffic avoids streets that end in an involuntary U-turn",()=>{
+  type Node={lanes:Lane[]};
+  type Lane={from:Node;to:Node};
+  const a:Node={lanes:[]},b:Node={lanes:[]},c:Node={lanes:[]},d:Node={lanes:[]},e:Node={lanes:[]};
+  const link=(from:Node,to:Node)=>{
+    const lane={from,to};
+    from.lanes.push(lane);
+    return lane;
+  };
+  const loop=[link(a,b),link(b,c),link(c,a)];
+  const spur=[link(b,d),link(d,e),link(e,d),link(d,b)];
+  assert.deepEqual(throughTrafficLanes([...loop,...spur]),new Set([...loop,...spur.slice(2)]));
+  assert.deepEqual(throughTrafficLanes([...loop,...spur],lane=>lane.to===e),new Set([...loop,...spur]));
 });
 
 test("only the approach behind a committed crossing vehicle backs up",()=>{

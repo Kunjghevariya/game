@@ -339,7 +339,7 @@ const Sector=memo(function Sector({id,data,detail,collision,loader,art,shadows,r
   </>;
 });
 
-export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader;onSectors:(sectors:Chunk[])=>void}) {
+export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader;onSectors:(sectors:[string,Chunk][])=>void}) {
   const quality=useGame(s=>s.quality);
   const roadInspection=useGame(s=>s.roadInspection);
   const route=useGame(s=>s.route), pilot=useGame(s=>s.pilot), realLife=useGame(s=>s.realLife);
@@ -419,7 +419,7 @@ export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader
     return ()=>{active=false;};
   },[center,loader,preset.radius]);
   useEffect(()=>{
-    onSectors(sectors.map(([,chunk])=>chunk));
+    onSectors(sectors);
     if(sectors.length&&loader.canTravel([city.spawn[0],city.spawn[1]],[city.spawn[0],city.spawn[1]],5)&&!useGame.getState().ready)useGame.setState({ready:true});
   },[sectors,onSectors,loader,city.spawn]);
   const navGeometry=useMemo(()=>{

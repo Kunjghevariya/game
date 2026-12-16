@@ -511,7 +511,7 @@ try{
           fps:ordered.length?1000*ordered.length/ordered.reduce((a,b)=>a+b,0):null,
           medianMs:ordered[Math.floor(ordered.length*.5)],p95Ms:ordered[Math.floor(ordered.length*.95)],draws:draws[Math.floor(draws.length*.5)]};
       });
-      report.samples.push({seconds:Math.round(activeSeconds(now)),position:[p.x,p.z],speed:p.speed,...sample});
+      report.samples.push({seconds:Math.round(activeSeconds(now)),position:[p.x,p.z],speed:p.speed,nearbyVehicles:p.traffic.length,...sample});
       report.sectors=[...cells];report.actualSeconds=activeSeconds(now);
       report.distanceFromStart=dist(p,origin);
       report.chunkRequests=chunkTimes.length;
