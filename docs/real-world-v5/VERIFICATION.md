@@ -44,6 +44,17 @@ The longest residential run requested 52 sectors and recorded a 136 ms median an
 
 [Reviewed arterial approach](evidence/arterial-reviewed-interrupted.json) · [Direct arterial retry](evidence/arterial-direct-interrupted.json) · [Metro H residential retry](evidence/residential-reviewed-interrupted.json)
 
+### Traffic clearance and controller continuation
+
+Simulated traffic can yield within the mapped road width. Its movement uses a Rapier sweep sized to the actual traffic collider. The controller now expires stale gamepad commands by applying the handbrake, records those expirations and distinguishes scripted manoeuvres, explicit resets and automatic vehicle recoveries. A spatial index returned the same clearance values as the earlier scan in a local comparison of 15,000 city coordinates. That comparison took 25 ms with the index and 80 ms with the earlier scan, including the first cache loads.
+
+| Earlier arterial retry | Active run | Distance | Travelled sectors | Scripted manoeuvres | Game resets | Automatic recoveries | Median sampled FPS | Median sampled p95 | After-GC heap, initial → last |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before input expiry, interrupted | 148.9 s | 0.260 km | 1 | 12 | 0 | 0 | 48.7 | 33.3 ms | 46.8 → 51.4 MiB |
+| With input expiry, interrupted | 162.5 s | 0.424 km | 2 | 2 | 0 | 0 | 52.9 | 33.4 ms | 46.1 → 59.6 MiB |
+
+The first retry overlapped Homebrew activity and logged 94.4 seconds of host pauses. The second got past that position and stalled beside a stationary oncoming queue on a 6.8 m mapped street. The screenshot and traffic telemetry document the queue. They leave the exact cause of the failed reverse manoeuvre unverified. The runs used the Apple M3 Metal renderer and retained normal traffic and pedestrians. [Initial retry](evidence/arterial-v5-initial-interrupted.json) · [Input-expiry retry](evidence/arterial-v5-watchdog-interrupted.json) · [Queue screenshot](evidence/arterial-v5-queue.png)
+
 ```sh
 SOAK_URL=http://localhost:3148 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_ARTERIAL=1 node scripts/drive-soak.mjs
 SOAK_URL=http://localhost:3148 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_VEHICLE='Metro H' node scripts/drive-soak.mjs
@@ -54,5 +65,7 @@ SOAK_URL=http://localhost:3148 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_VEHICLE='Metro
 Five CC0 reference recordings passed the existing FFmpeg importer and appear in the licensed manifest. The top decoded peak among the imported assets was −2.9 dBFS. The browser checks covered the sound graph, output signal, independent mixer levels, master mute, decoded playback of the recorded horn and loaded sedan engine, and retirement of the recorded engine source during a vehicle change. [Recordings and measured peaks](../../public/v4/audio/manifest.json)
 
 Blender 5.3.1 successfully ran the existing GLB exporter in background mode. The procedural smoke-test scene produced independent, valid visual and collision GLB envelopes. [Blender export evidence](evidence/blender-export.json)
+
+The COLMAP 4.2.1 CPU smoke test registered seven procedural images and exported a PLY cloud of 5,661 points with 0.276 px mean reprojection error. [COLMAP sparse reconstruction evidence](evidence/colmap-cpu-sparse.json)
 
 The source city data, pilot survey and source business directory match `62fbda5` byte-for-byte. The imported Copernicus layer is contextual elevation only. The coverage inventory has four provider frames, zero usable overlapping facade frames, zero approved capture sets, zero surveyed buildings and zero verified storefronts. Independent survey or local field capture evidence remains necessary for those assets.

@@ -4,6 +4,22 @@ const clamp = (value,min,max) => Math.min(max,Math.max(min,value));
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 const nodeKey = (x,z) => `${Math.round(x*.72)},${Math.round(z*.72)}`;
 const transition = (from,to) => `${from.id}>${to.id}`;
+const laneBuckets=new WeakMap(),continuations=new WeakMap();
+const laneCell=43;
+
+function laneIndex(lanes){
+  const prior=laneBuckets.get(lanes);
+  if(prior)return prior;
+  const buckets=new Map();
+  for(const lane of lanes){
+    const key=`${Math.floor(lane.from.x/laneCell)},${Math.floor(lane.from.z/laneCell)}`;
+    const bucket=buckets.get(key)??[];
+    if(!buckets.has(key))buckets.set(key,bucket);
+    bucket.push(lane);
+  }
+  laneBuckets.set(lanes,buckets);
+  return buckets;
+}
 
 class Queue {
   items=[];
@@ -64,28 +80,33 @@ function project(x,z,a,b){
 
 function closest(lanes,pose){
   const entries=[];
-  for(const lane of lanes){
-    if(Math.abs(lane.from.x-pose.x)>43||Math.abs(lane.from.z-pose.z)>43)continue;
+  const buckets=laneIndex(lanes),x=Math.floor(pose.x/laneCell),z=Math.floor(pose.z/laneCell);
+  for(let i=x-1;i<=x+1;i++)for(let j=z-1;j<=z+1;j++)for(const lane of buckets.get(`${i},${j}`)??[]){
+    if(Math.abs(lane.from.x-pose.x)>laneCell||Math.abs(lane.from.z-pose.z)>laneCell)continue;
     const hit=project(pose.x,pose.z,lane.from,lane.to);
     const heading=Math.abs(wrap(lane.yaw-pose.yaw));
     if(hit.distance>lane.road[4]*.65||heading>1.18)continue;
     const score=hit.distance+heading*11+Math.abs((pose.y??0)-lane.from.y)*1.8;
     entries.push({lane,score,t:hit.t});
   }
-  return entries.sort((a,b)=>a.score-b.score).slice(0,5);
+  return entries.sort((a,b)=>a.score-b.score||a.lane.id-b.lane.id).slice(0,5);
 }
 
 function canContinue(edge,minimumRank){
+  let result=continuations.get(edge);
+  if(!result){result=new Map();continuations.set(edge,result);}
+  if(result.has(minimumRank))return result.get(minimumRank);
   const seen=new Set([edge.id]), queue=[{edge,distance:0}];
   for(let index=0;index<Math.min(90,queue.length);index++){
     const current=queue[index];
-    if(current.distance>=140&&distance(edge.to,current.edge.to)>=75)return true;
+    if(current.distance>=140&&distance(edge.to,current.edge.to)>=75){result.set(minimumRank,true);return true;}
     for(const next of current.edge.to.out){
       if(seen.has(next.id)||next.to===current.edge.from||next.road[7]<minimumRank||Math.abs(wrap(next.yaw-current.edge.yaw))>2.57)continue;
       seen.add(next.id);
       queue.push({edge:next,distance:current.distance+next.length});
     }
   }
+  result.set(minimumRank,false);
   return false;
 }
 
@@ -275,14 +296,36 @@ export function followTour(path,pose,state,clearance){
 
 export function tourClearance(city,loadSector){
   const sectors=new Map(),locations=new Set(city.chunks),side=city.chunkSize;
+  const reach=3,bucketSize=16,empty=new Map();
+  const bucket=value=>Math.floor(value/bucketSize);
   const box=ring=>ring.reduce(([left,top,right,bottom],[x,z])=>[Math.min(left,x),Math.min(top,z),Math.max(right,x),Math.max(bottom,z)],
     [Infinity,Infinity,-Infinity,-Infinity]);
+  function add(index,item,[left,top,right,bottom]){
+    for(let x=bucket(left);x<=bucket(right);x++)for(let z=bucket(top);z<=bucket(bottom);z++){
+      const key=`${x}_${z}`;
+      if(!index.has(key))index.set(key,[]);
+      index.get(key).push(item);
+    }
+  }
   function local(cell){
-    if(!locations.has(cell))return {buildings:[],decks:[]};
+    if(!locations.has(cell))return {buildings:empty,decks:empty};
     if(!sectors.has(cell)){
       const data=loadSector(cell);
-      sectors.set(cell,{buildings:data.b.map(([height,,rings])=>({height,rings,bounds:box(rings[0])})),
-        decks:data.r.filter(road=>road[7]>=0&&(road[5]>.27||road[6]>.27))});
+      const buildings=new Map(),decks=new Map();
+      for(const [height,,rings] of data.b){
+        const [left,top,right,bottom]=box(rings[0]);
+        const bounds=[left-reach,top-reach,right+reach,bottom+reach];
+        add(buildings,{height,rings,bounds},bounds);
+      }
+      for(const road of data.r){
+        const [x0,z0,x1,z1,width,from,to,rank]=road;
+        if(rank<0||(from<=.27&&to<=.27))continue;
+        // Deck slabs are wider than the centerline road to carry the curbs.
+        const half=(width+(rank>=2?3:1.6))*.5;
+        const margin=half+reach;
+        add(decks,{road,half},[Math.min(x0,x1)-margin,Math.min(z0,z1)-margin,Math.max(x0,x1)+margin,Math.max(z0,z1)+margin]);
+      }
+      sectors.set(cell,{buildings,decks});
       if(sectors.size>64)sectors.delete(sectors.keys().next().value);
     }
     return sectors.get(cell);
@@ -298,24 +341,21 @@ export function tourClearance(city,loadSector){
     return {enclosed,margin};
   }
   return (x,z,y,includeDecks=false)=>{
-    const reach=3;
+    const key=`${bucket(x)}_${bucket(z)}`;
     let best=reach;
     for(let col=Math.floor((x-reach)/side);col<=Math.floor((x+reach)/side);col++)for(let row=Math.floor((z-reach)/side);row<=Math.floor((z+reach)/side);row++){
       const sector=local(`${col}_${row}`);
-      for(const item of sector.buildings){
+      for(const item of sector.buildings.get(key)??[]){
         const [left,top,right,bottom]=item.bounds;
-        if(x<left-reach||x>right+reach||z<top-reach||z>bottom+reach||y>item.height+.3)continue;
+        if(x<left||x>right||z<top||z>bottom||y>item.height+.3)continue;
         const outer=ringTest(x,z,item.rings[0],reach);
         const holes=item.rings.slice(1).map(ring=>ringTest(x,z,ring,reach));
         const margin=Math.min(outer.margin,...holes.map(hole=>hole.margin));
         if(outer.enclosed&&!holes.some(hole=>hole.enclosed))return -margin;
         best=Math.min(best,margin);
       }
-      for(const road of includeDecks?sector.decks:[]){
-        const [x0,z0,x1,z1,width,from,to,rank]=road;
-        // Deck slabs are wider than the centerline road to carry the curbs.
-        const half=(width+(rank>=2?3:1.6))*.5;
-        if(x<Math.min(x0,x1)-half-reach||x>Math.max(x0,x1)+half+reach||z<Math.min(z0,z1)-half-reach||z>Math.max(z0,z1)+half+reach)continue;
+      for(const {road,half} of includeDecks?sector.decks.get(key)??[]:[]){
+        const [x0,z0,x1,z1,,from,to]=road;
         const hit=project(x,z,{x:x0,z:z0},{x:x1,z:z1});
         const room=from+(to-from)*hit.t-y;
         if(room>.27&&room<1.62)best=Math.min(best,hit.distance-half);

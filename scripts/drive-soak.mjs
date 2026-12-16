@@ -95,7 +95,14 @@ try{
   await page.addInitScript(()=>{
     const gamepad={id:"Browser telemetry driver",index:0,connected:true,mapping:"standard",axes:[0,0,0,0],
       buttons:Array.from({length:17},()=>({pressed:false,value:0,touched:false})),timestamp:0};
-    Object.defineProperty(navigator,"getGamepads",{value:()=>[gamepad]});
+    const safePad={...gamepad,axes:[0,0,0,0],buttons:gamepad.buttons.map((_,index)=>
+      ({pressed:index===0,value:Number(index===0),touched:false}))};
+    const input=window.suratDriver={gamepad,until:Infinity,expired:false,watchdogStops:0};
+    Object.defineProperty(navigator,"getGamepads",{value:()=>{
+      if(performance.now()<=input.until)return [gamepad];
+      if(!input.expired){input.expired=true;input.watchdogStops++;}
+      return [safePad];
+    }});
     const profile={frames:[],draws:[],calls:0,renderer:"",resources:{}};
     const proto=WebGL2RenderingContext.prototype;
     for(const name of ["drawArrays","drawElements","drawArraysInstanced","drawElementsInstanced","drawRangeElements"]){
@@ -149,19 +156,27 @@ try{
     await settings.getByRole("button",{name:"Close dialog"}).click();
   }
   report.traffic=process.env.SOAK_QUIET!=="1";
-  async function readState(control=[0,0,0,false]){
+  async function readState(control=[0,0,0,false],hold=450){
     const [steer,throttle,brake,handbrake]=control;
-    return page.evaluate(([steer,throttle,brake,handbrake=false])=>{
-      const pad=navigator.getGamepads()[0];pad.axes[0]=-steer;
+    return page.evaluate(({steer,throttle,brake,handbrake=false,hold})=>{
+      const input=window.suratDriver,pad=input.gamepad;
+      input.until=performance.now()+hold;input.expired=false;
+      pad.axes[0]=-steer;
       Object.assign(pad.buttons[7],{value:throttle,pressed:throttle>.01});
       Object.assign(pad.buttons[6],{value:brake,pressed:brake>.01});
       Object.assign(pad.buttons[0],{value:Number(handbrake),pressed:handbrake});
       const node=document.querySelector(".place-hud");
       return {x:Number(node.dataset.worldX),z:Number(node.dataset.worldZ),yaw:Number(node.dataset.worldYaw),speed:Number(node.dataset.speed),
+        resetVersion:Number(node.dataset.resetVersion),vehicleRecoveryVersion:Number(node.dataset.vehicleRecoveryVersion),
+        watchdogStops:input.watchdogStops,
         y:Number(node.dataset.altitude??0),traffic:(node.dataset.nearbyVehicles??"").split(";").filter(Boolean).map(value=>{
           const [x,z,y,speed,yaw]=value.split(",").map(Number);return {x,z,y,speed,yaw};
         }),gear:document.querySelector(".gear")?.textContent,notice:document.querySelector(".notice")?.textContent};
-    },[tour&&steer!==0?Math.sign(steer)*(.19+.81*Math.abs(steer)):steer,throttle,brake,handbrake]);
+    },{steer:tour&&steer!==0?Math.sign(steer)*(.19+.81*Math.abs(steer)):steer,throttle,brake,handbrake,hold});
+  }
+  async function driveFor(control,duration){
+    await readState(control,duration+250);
+    await page.waitForTimeout(duration);
   }
   if(tour){
     report.tour={completed:[],recoveries:[],restarts:[],layout:arterial?"arterial":"mixed streets"};
@@ -192,13 +207,13 @@ try{
       const range=Math.hypot(dx,dz);
       if(range<1.5){reached=true;break;}
       await page.evaluate(([forward,side])=>{
-        const pad=navigator.getGamepads()[0];
+        const pad=window.suratDriver.gamepad;
         const axis=v=>Math.abs(v)<.01?0:-Math.sign(v)*(.19+.81*Math.abs(v));
         pad.axes[0]=axis(side);pad.axes[1]=axis(forward);
       },[(dx*Math.sin(position.yaw)+dz*Math.cos(position.yaw))/Math.max(24,range),(dx*Math.cos(position.yaw)-dz*Math.sin(position.yaw))/Math.max(24,range)]);
       await page.waitForTimeout(125);
     }
-    await page.evaluate(()=>{const pad=navigator.getGamepads()[0];pad.axes[0]=0;pad.axes[1]=0;});
+    await page.evaluate(()=>{const pad=window.suratDriver.gamepad;pad.axes[0]=0;pad.axes[1]=0;});
     await page.keyboard.up("Shift");
     if(!reached)throw new Error("Could not reach the mapped bridge starting point by drone");
     await page.getByRole("button",{name:/Select Pulse GT/}).click();
@@ -209,12 +224,16 @@ try{
     report.bridgeStart=[position.x,position.z];
   }
   let p=await readState(),edge=closest(p);
+  const initialResetVersion=p.resetVersion,initialVehicleRecoveryVersion=p.vehicleRecoveryVersion,initialWatchdogStops=p.watchdogStops;
+  if(!Number.isFinite(initialResetVersion)||!Number.isFinite(initialVehicleRecoveryVersion))throw Error("Recovery counters are unavailable in this build");
+  report.automaticRecoveries=0;
   const lanes=tour||residentialShuttle?tourNetwork(roads):[];
   const city=JSON.parse(readFileSync("public/data/city.json","utf8"));
   const clearance=tour||residentialShuttle?tourClearance(city,
     cell=>JSON.parse(readFileSync(`public/data/chunks/${cell}.json`,"utf8"))):undefined;
-  const goals=arterial?[{label:"Central Surat arterial approach",x:-20,z:120},{label:"West-bank bridge approach",x:-1070,z:-550},{label:"North Tapi corridor",x:-500,z:-950},
-    {label:"North-west Surat corridor",x:allowRestart?-880:-1120,z:allowRestart?-1200:-1240},{label:"Adajan north corridor",x:-1880,z:-1100},{label:"Nanpura approach",x:-503,z:184}]:[
+  const goals=arterial?[{label:"Northbound arterial",x:-37,z:-214},{label:"Central eastbound connector",x:214,z:-268},
+    {label:"Southbound arterial",x:-245,z:370},{label:"Surat Castle approach",x:280,z:-692},
+    {label:"Eastern connector",x:580,z:90},{label:"Nanpura approach",x:-503,z:184}]:[
     {label:"Old-city residential approach",x:180,z:135},{label:"Nanpura",x:-503,z:184},{label:"Central Surat connecting street",x:-20,z:120}];
   // This separate test route bypasses the overlapping inferred ramp around
   // 21.194 N, 72.799 E; it does not subtract roads from the playable city.
@@ -294,6 +313,9 @@ try{
   while(true){
     const previous=p;
     p=await readState(control);
+    report.automaticRecoveries=p.vehicleRecoveryVersion-initialVehicleRecoveryVersion;
+    report.resets=p.resetVersion-initialResetVersion;
+    report.watchdogStops=p.watchdogStops-initialWatchdogStops;
     const now=performance.now(),gap=now-stateAt;
     if(gap>8000){
       suspendedMs+=gap;
@@ -337,8 +359,8 @@ try{
       else{
         await page.keyboard.down("Space");await page.waitForTimeout(160);await page.keyboard.up("Space");
         const side=report.recoveries%2===0?-.86:.86;
-        await readState([side,0,.87]);await page.waitForTimeout(2200);
-        await readState([-side,.48,0]);await page.waitForTimeout(1250);
+        await driveFor([side,0,.87],2200);
+        await driveFor([-side,.48,0],1250);
         laneVariation=(laneVariation+1)%3;
       }
       report.recoveries++;stalled=0;progressAt=now;resetCooldown=now+12_000;
@@ -355,14 +377,14 @@ try{
         // This intentionally never calls a reset, teleports, or disables traffic.
         const side=escape%4===0?.72:escape%4===1?-.72:escape%4===2?.35:-.35;
         escape++;
-        await readState([0,0,0,true]); await page.waitForTimeout(220);
-        await readState([0,0,.67]); await page.waitForTimeout(2350);
-        await readState([side,0,.66]); await page.waitForTimeout(1150);
-        await readState([0,0,0,true]); await page.waitForTimeout(190);
+        await driveFor([0,0,0,true],220);
+        await driveFor([0,0,.67],2350);
+        await driveFor([side,0,.66],1150);
+        await driveFor([0,0,0,true],190);
         p=await readState();
         route=plan(goals[destination])??alternateGoal();
         if(!route){
-          await readState([-side,.49,0]);await page.waitForTimeout(1650);
+          await driveFor([-side,.49,0],1650);
           p=await readState();route=plan(goals[destination])??alternateGoal();
         }
         resetCooldown=performance.now()+1_500;
@@ -382,7 +404,8 @@ try{
       }else if(allowRestart&&lastGoodProgress&&now-lastGoodProgress>62_000){
         control=await restartRoute("Repeated route obstruction with no sustained progress");
       }else if(turn.remaining<6&&Math.hypot(p.x-route.end.x,p.z-route.end.z)<13){
-
+        await readState([0,0,0,true]);
+        control=[0,0,0,true];
         if(!detour){
           report.tour.completed.push(goals[destination].label);
           destination=(destination+1)%goals.length;
@@ -396,11 +419,11 @@ try{
         const obstruction={seconds:activeSeconds(now),x:p.x,z:p.z,y:p.y,edge:turn.edge,offset:turn.offset,remaining:turn.remaining,yaw:p.yaw,leader:turn.leader??null,passing:turn.passing,gear:p.gear,nearby:p.traffic};
         report.recoveries++; report.tour.recoveries.push(obstruction);
         console.log(JSON.stringify({obstruction}));
-        await readState([0,0,0,true]); await page.waitForTimeout(300);
+        await driveFor([0,0,0,true],300);
         if(process.env.SOAK_CAPTURE&&report.recoveries===1)await page.screenshot({path:process.env.SOAK_CAPTURE});
         const direction=report.recoveries%3===1?.64:report.recoveries%3===2?-.64:0;
-        await readState([arterial?0:direction,0,.73]); await page.waitForTimeout(arterial?3400:2200);
-        await readState([0,0,0,true]); await page.waitForTimeout(260);
+        await driveFor([arterial?0:direction,0,.73],arterial?3400:2200);
+        await driveFor([0,0,0,true],260);
         p=await readState();
         if(report.recoveries%2===0)banned.add(turn.edge);
         route=plan(detour??goals[destination]);
@@ -422,13 +445,12 @@ try{
       }
       if(now-progressAt>(report.traffic?60_000:20_000)){
         report.actualSeconds=activeSeconds(now);
+        report.wallSeconds=(now-start)/1000;
         report.sectors=[...cells];
-        report.stall={position:[p.x,p.z],gear:p.gear,reverse:course.reverse,nearby:p.traffic,control};
-        report.stall={player:p,index:course.index,reverse:course.reverse,control};
-        report.errors.push("The shuttle stopped making progress on the mapped course.");
+        report.stall={player:p,index:course.index,reverse:course.reverse,control,reason:"The shuttle stopped making progress on the mapped course."};
         await writeFile(out,JSON.stringify(report,null,2)+"\n");
         await page.screenshot({path:out.replace(/\.json$/,"-stall.png")});
-        throw new Error("The shuttle stopped making progress on the mapped course.");
+        throw new Error(report.stall.reason);
       }
     }else{
     if(!edge)edge=closest(p);
@@ -487,12 +509,16 @@ try{
     }
     await page.waitForTimeout(115);
   }
-  await readState();
+  p=await readState();
+  report.automaticRecoveries=p.vehicleRecoveryVersion-initialVehicleRecoveryVersion;
+  report.resets=p.resetVersion-initialResetVersion;
+  report.watchdogStops=p.watchdogStops-initialWatchdogStops;
   report.actualSeconds=activeSeconds(performance.now());
   report.wallSeconds=(performance.now()-start)/1000;
   report.sectors=[...cells];
+  const rendered=report.samples.some(sample=>sample.renderer&&sample.draws>0&&sample.fps>0);
   await writeFile(out,JSON.stringify(report,null,2)+"\n");
-  if(report.actualSeconds<seconds||report.meters<seconds*.8||report.sectors.length<3||report.errors.length||
+  if(!rendered||report.actualSeconds<seconds||report.meters<seconds*.8||report.sectors.length<3||report.errors.length||report.automaticRecoveries||
     (path&&(report.movingSeconds<seconds*.70||course.legs<2))||
     (tour&&seconds>=1800&&(!allowRestart&&report.resets!==0||report.movingSeconds<seconds*.60||cells.size<12||new Set(report.tour.completed).size<3)))
     throw new Error("The lap did not meet the driving, streaming or correctness thresholds. See the report.");

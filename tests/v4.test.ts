@@ -109,3 +109,16 @@ test("the mapped tour keeps the approach around Nanpura's intersecting footprint
   assert.ok(bypass.length>1);
   assert.ok(bypass.every((point:{x:number;z:number})=>clear(point.x,point.z,0)>1.05));
 });
+
+test("indexed route clearance finds buildings across a bucket and decks across a sector",async()=>{
+  const {tourClearance}=await import("../scripts/drive-tour.mjs");
+  const footprint=[[16.4,6],[20,6],[20,11],[16.4,11]];
+  const clear=tourClearance({chunks:["0_0","1_0"],chunkSize:256},(id:string)=>id==="0_0"
+    ?{b:[[8,0,[footprint]]],r:[]}
+    :{b:[],r:[[256,27,279,27,4,1.3,1.3,2,0]]});
+  assert.ok(Math.abs(clear(15.9,8,0)-.5)<1e-9);
+  assert.ok(clear(17,8,0)<0);
+  assert.equal(clear(17,8,9),3);
+  assert.equal(clear(255,27,0),3);
+  assert.ok(clear(255,27,0,true)<0);
+});
