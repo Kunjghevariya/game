@@ -61,3 +61,19 @@ The capture corridor comes from OpenStreetMap way 957735761 under ODbL 1.0. It c
 The revised compact sedan, step-through scooter, auto-rickshaw, city bus, SUV, sport car and motorcycle are original procedural assets. Manufacturer material informed general vehicle class dimensions and gear counts. The models use fictional branding and game-calibrated braking, suspension and power. [Maruti Suzuki sedan specification](https://www.marutisuzuki.com/content/dam/msil/arena/in/en/assets/cars/dzire/documents/Arena-Dzire-Brochure.pdf#page=5) · [Maruti Suzuki six-speed SUV transmission](https://www.marutisuzuki.com/corporate/technology/automatic/brezza) · [Bajaj three-wheeler transmission](https://www.bajajauto.com/three-wheelers/re)
 
 The Capture workspace uses [exifr](https://github.com/MikeKovarik/exifr) under MIT for local EXIF date reads. No original photos are required to start the simulator.
+
+
+## V6 architectural attributes
+
+V6 uses the bundled V5 footprint geometry plus the ODbL-licensed, pinned
+Overture Buildings release `2026-11-18.0` and an OpenStreetMap Nanpura extract
+retrieved 2026-12-16. The 25 bounded z14 tile requests include the `building`
+and `building_part` layers; no city geometry or physical heights were replaced.
+© OpenStreetMap contributors; Overture Maps Foundation; Microsoft ML Buildings;
+Google Open Buildings (sources as enumerated in the Overture distribution).
+All observed provider records in this extract specify ODbL-1.0.
+[OpenStreetMap attribution](https://www.openstreetmap.org/copyright) ·
+[Overture attribution](https://docs.overturemaps.org/attribution/) ·
+[Revision-bound source inventory](../public/v6/manifest.json).
+The derived architectural sidecars and geometry review are distributed under ODbL 1.0.
+The enriched appearance is not a surveyed reconstruction or a photographic facade.

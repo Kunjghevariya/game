@@ -1,3 +1,4 @@
+import { buildingKey, fetchArchitecture, hasArchitecture, sanitizeArchitecture } from "./architecture";
 import { sweptSectors } from "./collision";
 import { chunkAt, dataRoot, insidePolygon, type Chunk, type City } from "./geo";
 
@@ -15,10 +16,16 @@ export class ChunkLoader {
       this.cache.set(id,existing);
       return existing.promise;
     }
+    const sourceArchitecture=hasArchitecture(this.city.revision,id)?fetchArchitecture(this.city.revision,id):null;
     const entry: CacheEntry={promise: fetch(`${dataRoot}/chunks/${id}.json`).then(response=>{
       if(!response.ok)throw Error(`Could not load city sector ${id}`);
       return response.json() as Promise<Chunk>;
-    }).then(chunk=>{
+    }).then(async chunk=>{
+      if(sourceArchitecture){
+        const raw=await sourceArchitecture;
+        const architecture=sanitizeArchitecture(raw,new Set(chunk.b.map(buildingKey)),this.city.revision,id);
+        if(Object.keys(architecture).length)chunk={...chunk,architecture};
+      }
       entry.chunk=chunk;
       return chunk;
     }).catch(error=>{

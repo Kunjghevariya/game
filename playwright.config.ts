@@ -15,7 +15,7 @@ export default defineConfig({
     baseURL:external||"http://localhost:3141",
     viewport:{width:1200,height:820},
     ...(channel?{channel}:{}),
-    launchOptions:{args:["--enable-webgl","--ignore-gpu-blocklist","--enable-unsafe-swiftshader"]},
+    launchOptions:{...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{}),args:["--enable-webgl","--ignore-gpu-blocklist","--enable-unsafe-swiftshader"]},
   },
   webServer:external?undefined:{command:"npm run start -- --port 3141",url:"http://localhost:3141",timeout:30_000},
 });

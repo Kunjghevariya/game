@@ -17,3 +17,5 @@ public/data.previous-*/
 /.next-soak/
 /.next-v5*/
 /.captures/
+
+__pycache__/
