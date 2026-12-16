@@ -71,7 +71,7 @@ intersections involving 574 buildings). This is a review queue, not a verified
 defect list. Passage/elevation/mapping evidence is necessary before changing
 a road or collision boundary. All original `public/data` files are unchanged.
 
-## Independent checks executed here
+## Checks in the packaging environment
 
 - Production Next.js build: passed, including static /, /capture, /coverage.
 - TypeScript: passed.
@@ -84,10 +84,73 @@ a road or collision boundary. All original `public/data` files are unchanged.
   sector sidecar matched the packaged files. The home page served successfully.
 - The new browser tests were added. The installed Chromium launcher had no
   actual executable at /usr/lib/chromium/chromium; Playwright's download
-  returned HTTP 403. Browser rendering, screenshots and gameplay were not
-  independently verified in this environment. Do not interpret build/unit
-  success as validation of visual realism, browser FPS or physical mobile.
+  returned HTTP 403. The Chrome results below come from a separate local run.
 - No repository push or public deployment was performed.
+
+## Local verification
+
+Verified commit `0e8ee54` on `feature/building-accuracy-v6` using an Apple M3
+Mac. Playwright ran against the production server at `http://127.0.0.1:3154`
+using Google Chrome 159.0.8154.59.
+
+| Check | Local result |
+|---|---|
+| `npm ci` | Passed with the V6 lockfile |
+| `npm run build` | Passed with Next.js 16.5.1 and Turbopack. Generated `/`, `/capture` and `/coverage` as static routes. |
+| `npm run typecheck` | Passed |
+| `npm test` | 82 passed, 0 failed, 0 skipped |
+| `python -m unittest discover -s scripts/v6 -v` | 12 passed in the Python 3.13.5 virtual environment |
+| Production HTTP smoke | HTTP 200 for `/`, `/capture`, `/coverage`, `/v6/manifest.json` and `/v6/architecture/-10_-1.json`. The manifest and sidecar responses matched the bundled files. |
+| `npm audit --audit-level=high` | Reported 0 vulnerabilities |
+| Playwright gameplay in Chrome | 27 passed in 1.8 minutes |
+
+The V6 check confirmed the coverage panel and manifest, observed successful
+architecture sidecar requests, saved a Nanpura screenshot and verified that
+the car exceeded 5 km/h. The simulated outage check returned HTTP 503 for
+requests matching `**/v6/architecture/*.json` and confirmed that at least one
+request encountered the outage. The simulator reached its ready state, and
+holding `W` brought the car above 5 km/h. Both tests recorded zero uncaught
+page errors. [V6 browser tests](../../tests/building-accuracy-v6.e2e.ts)
+
+```sh
+PLAYWRIGHT_BASE_URL=http://127.0.0.1:3154 PLAYWRIGHT_CHANNEL=chrome \
+  npm run test:e2e -- --output .captures/v6-verification/browser
+```
+
+The local run saved logs under `.captures/v6-verification/` and the Nanpura
+screenshot under its `browser/` directory. Vehicle and touch checks ran in
+desktop Chrome, with a mobile-sized viewport for the touch check. Physical
+Android testing and sustained driving performance remain unverified for V6.
+
+### Chrome gameplay checks
+
+1. V6 serves real architectural coverage, streams the source records, and still drives
+2. missing optional architecture never blocks the original city's collision-safe startup
+3. fresh V4 sessions open in Real Life and remember field of view
+4. capture workspace maps footprints and exports a local reviewed image and draft
+5. invalid reconstruction collider leaves its footprint and simulator available
+6. a complete optical replacement publishes only after its independent collider is ready
+7. the road overlay shows numerical clearance and toggles live collision geometry
+8. the public coverage dashboard reports reviewed imagery, real terrain and denominators
+9. a real recording pack loads and plays via the horn and sedan controls
+10. drive both prototype vehicle classes, switch cameras, walk and take off
+11. load real PMTiles, route from search, and start and stop mission activity
+12. pause resumes play and applies weather, time and quality controls
+13. touch viewport › uses a compact layout, low default graphics and touch vehicle input
+14. finish a landmark hunt by flying to Dutch Garden and keep the discovery after reload
+15. Gujarati and Hindi settings survive reload and photo mode downloads a PNG
+16. fuel service charges credits and restores the correct vehicle at the station
+17. walk into Nanpura Motor Works, move in the room and return outside
+18. optional weather applies a requested monsoon snapshot and standard gamepad throttle moves the car
+19. all eight vehicle assets load and move under their own power
+20. independent mixer levels persist, mute stays muted, and reset restores defaults
+21. Real Life mode has a cockpit and lets players route to a source-backed business
+22. Real Life preview mounts a nearby licensed GLB fixture
+23. the audio graph produces a signal and the master mute silences its output
+24. Real Life streams a local points fixture
+25. Real Life streams a local tiles fixture
+26. Real Life streams a local splat fixture
+27. quiet exploration turns off simulated traffic and persists the choice
 
 ## Rebuild the source evidence
 
@@ -122,8 +185,7 @@ upstream licences, feature provenance, conflicts and unknowns are retained.
 ## Next steps
 
 Inspect the V6 Nanpura, Gopipura, Adajan and commercial street views in system
-Chrome. Run all existing and new browser checks, including the sidecar outage
-fallback. Profile normal traffic-enabled endurance and real Android performance.
+Chrome. Profile normal traffic-enabled endurance and real Android performance.
 Validate the 55 mapped part candidates and 15 height claims against imagery
 and surveyed control measurements before modifying visual or physical geometry.
 Apply actual photographed storefronts through the existing capture importer.
