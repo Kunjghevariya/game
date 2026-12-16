@@ -84,6 +84,8 @@ The arterial itinerary passed on the junction reservation build (`e7d0e31`) with
 
 Across 30-second samples the median window averaged 59.9 FPS with 16.7 ms p95 frame time. After-GC JavaScript heap went from 46.2 to 63.5 MiB. The 69 sector requests had a 31.8 ms median and a 207.8 ms p95 on the local server. [Completed arterial trace](evidence/arterial-v5-30m-junction.json)
 
+The arterial repeat on the merge build (`ec691a2`) covered 13.395 km across 13 sectors in 1,671.9 active seconds. The automated driver deviated from the mapped lane near world position (−165 m, 6 m) and exhausted its progress timeout. It made 14 scripted manoeuvres with zero explicit resets and zero automatic recoveries. The median sampled window averaged 59.9 FPS with a 16.8 ms p95. The 69 sector requests had a 28.4 ms p95. [Interrupted arterial repeat](evidence/arterial-v5-merge-repeat-interrupted.json)
+
 ```sh
 SOAK_REPORT=.captures/endurance/arterial.json SOAK_URL=http://localhost:3153 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_ARTERIAL=1 node scripts/drive-soak.mjs
 SOAK_REPORT=.captures/endurance/residential.json SOAK_URL=http://localhost:3153 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_VEHICLE='Metro H' node scripts/drive-soak.mjs
