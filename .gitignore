@@ -5,7 +5,7 @@ node_modules/
 !.env.example
 playwright-report/
 test-results/
-coverage/
+/coverage/
 *.tsbuildinfo
 .DS_Store
 .vercel/
@@ -15,3 +15,5 @@ public/data.next/
 public/data.next-*/
 public/data.previous-*/
 /.next-soak/
+/.next-v5*/
+/.captures/

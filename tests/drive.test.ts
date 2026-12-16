@@ -57,11 +57,13 @@ test("suspension balances gravity at ride height and impacts scale with abrupt s
 
 test("speed breakers have a smooth rise, raised deck and return to the road",()=>{
   const ramps=speedBreaker([0,0,0,31,7,0,0,2,0]);
-  assert.equal(ramps.length,3);
+  assert.equal(ramps.length,5);
+  assert.equal(ramps[0][5],-.14);
+  assert.equal(ramps.at(-1)?.[6],-.14);
   assert.ok(ramps[0][5]<ramps[0][6]);
   assert.equal(ramps[0][6],ramps[1][5]);
-  assert.equal(ramps[1][5],ramps[1][6]);
-  assert.ok(ramps[2][5]>ramps[2][6]);
+  assert.equal(ramps[2][5],ramps[2][6]);
+  assert.ok(ramps[3][5]>ramps[3][6]);
   assert.deepEqual(speedBreaker([0,0,0,31,7,5.8,5.8,2,0]),[]);
 });
 

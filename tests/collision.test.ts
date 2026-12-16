@@ -140,6 +140,18 @@ test("guardrails leave the adjoining carriageway and lower underpass clear",asyn
   assert.equal(overheadRoadAt(10,12,5.8,network),Infinity);
 });
 
+test("a lamp's procedural tree offset can enter the opposite Surat carriageway",async()=>{
+  const {sameLevelRoadAt}=await import("../game/road-detail");
+  const {r:roads}=JSON.parse(readFileSync("public/data/chunks/0_-1.json","utf8")) as Chunk;
+  const eastbound=roads.find(road=>road[0]===40.3&&road[1]===-233.8&&road[2]===64.7);
+  const westbound=roads.find(road=>road[0]===66.4&&road[1]===-228.6&&road[2]===40.7);
+  assert.ok(eastbound&&westbound);
+  const x=54.55651178473595,z=-228.24510380549873;
+  assert.equal(sameLevelRoadAt(x,z,0,[eastbound]),false);
+  assert.equal(sameLevelRoadAt(x,z,0,[eastbound,westbound]),true);
+  assert.equal(sameLevelRoadAt(x,z,5,[eastbound,westbound]),false);
+});
+
 test("the mapped flyover section that stopped the shuttle keeps its inner lane open",async()=>{
   const {exposedBridgeEdge}=await import("../game/road-detail");
   const network=[];

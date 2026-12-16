@@ -1,0 +1,259 @@
+{
+  "targetSeconds": 1800,
+  "hostGaps": [
+    {
+      "atActiveSeconds": 164,
+      "seconds": 8.010105666999996
+    }
+  ],
+  "samples": [
+    {
+      "seconds": 0,
+      "position": [
+        -503.3999938964844,
+        183.8000030517578
+      ],
+      "speed": 0,
+      "heapMiB": 77.6831693649292,
+      "afterGcMiB": 44.75317192077637,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 16,
+        "Framebuffer": 46,
+        "Buffer": 828,
+        "Program": 25,
+        "VertexArray": 219
+      },
+      "fps": 21.347180152891966,
+      "medianMs": 16.699999999999932,
+      "p95Ms": 99.90000000000009,
+      "draws": 0
+    },
+    {
+      "seconds": 30,
+      "position": [
+        -304.22161865234375,
+        36.345279693603516
+      ],
+      "speed": 31,
+      "heapMiB": 72.16449069976807,
+      "afterGcMiB": 47.429975509643555,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 16,
+        "Framebuffer": 46,
+        "Buffer": 909,
+        "Program": 25,
+        "VertexArray": 248
+      },
+      "fps": 60.00246813932284,
+      "medianMs": 16.69999999999891,
+      "p95Ms": 16.700000000004366,
+      "draws": 154
+    },
+    {
+      "seconds": 60,
+      "position": [
+        -97.1241455078125,
+        -10.364530563354492
+      ],
+      "speed": 4,
+      "heapMiB": 151.00499820709229,
+      "afterGcMiB": 56.18249225616455,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 17,
+        "Framebuffer": 47,
+        "Buffer": 880,
+        "Program": 37,
+        "VertexArray": 278,
+        "Renderbuffer": 1
+      },
+      "fps": 59.034281955477205,
+      "medianMs": 16.69999999999709,
+      "p95Ms": 16.799999999995634,
+      "draws": 166
+    },
+    {
+      "seconds": 90,
+      "position": [
+        -154.13609313964844,
+        7.401477813720703
+      ],
+      "speed": 0,
+      "heapMiB": 85.20806789398193,
+      "afterGcMiB": 59.749844551086426,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 17,
+        "Framebuffer": 47,
+        "Buffer": 841,
+        "Program": 37,
+        "VertexArray": 267,
+        "Renderbuffer": 1
+      },
+      "fps": 59.86926710955043,
+      "medianMs": 16.69999999999709,
+      "p95Ms": 16.70000000001164,
+      "draws": 154
+    },
+    {
+      "seconds": 121,
+      "position": [
+        -248.9291534423828,
+        30.449546813964844
+      ],
+      "speed": 18,
+      "heapMiB": 86.8591251373291,
+      "afterGcMiB": 60.62584209442139,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 19,
+        "Framebuffer": 83,
+        "Buffer": 1011,
+        "Program": 58,
+        "VertexArray": 563,
+        "Renderbuffer": 1
+      },
+      "fps": 49.457921592055385,
+      "medianMs": 16.69999999999709,
+      "p95Ms": 16.79999999998836,
+      "draws": 166
+    },
+    {
+      "seconds": 150,
+      "position": [
+        -351.8616638183594,
+        61.562782287597656
+      ],
+      "speed": 0,
+      "heapMiB": 72.25110626220703,
+      "afterGcMiB": 54.26236820220947,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 19,
+        "Framebuffer": 83,
+        "Buffer": 893,
+        "Program": 59,
+        "VertexArray": 364,
+        "Renderbuffer": 1
+      },
+      "fps": 59.08117179931503,
+      "medianMs": 16.699999999982538,
+      "p95Ms": 16.70000000001164,
+      "draws": 153
+    },
+    {
+      "seconds": 181,
+      "position": [
+        -351.8616638183594,
+        61.56277847290039
+      ],
+      "speed": 0,
+      "heapMiB": 61.534664154052734,
+      "afterGcMiB": 54.582940101623535,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 21,
+        "Framebuffer": 119,
+        "Buffer": 893,
+        "Program": 78,
+        "VertexArray": 509,
+        "Renderbuffer": 1
+      },
+      "fps": 51.46375464684015,
+      "medianMs": 16.699999999982538,
+      "p95Ms": 33.39999999999418,
+      "draws": 136
+    }
+  ],
+  "sectors": [
+    "-2_0",
+    "-1_0",
+    "-1_-1"
+  ],
+  "meters": 742.3934426547847,
+  "movingSeconds": 111.222856542,
+  "resets": 0,
+  "recoveries": 0,
+  "errors": [
+    "The shuttle stopped making progress on the mapped course."
+  ],
+  "traffic": true,
+  "course": {
+    "layout": "Nanpura residential approach",
+    "narrowMeters": 107.67767924655186,
+    "distance": 468.8177338310498,
+    "start": [
+      -501.1931488562268,
+      186.51858027526353
+    ],
+    "end": [
+      -96.21593301249149,
+      -10.008300016860183
+    ]
+  },
+  "courseLegs": 1,
+  "actualSeconds": 201.323605042,
+  "distanceFromStart": 194.6941307682612,
+  "chunkRequests": 35,
+  "sectorMedianMs": 63.691,
+  "sectorP95Ms": 128.477,
+  "stall": {
+    "player": {
+      "x": -351.8616638183594,
+      "z": 61.56277847290039,
+      "yaw": 2.1866957462167016,
+      "speed": 0,
+      "y": 0,
+      "traffic": [
+        {
+          "x": -338.4,
+          "z": 62.3,
+          "y": 0.5,
+          "speed": 7.9,
+          "yaw": -1.107
+        },
+        {
+          "x": -363.8,
+          "z": 68.2,
+          "y": 0.5,
+          "speed": 0,
+          "yaw": 2.196
+        },
+        {
+          "x": -356,
+          "z": 62.6,
+          "y": 0.5,
+          "speed": 0,
+          "yaw": 2.199
+        },
+        {
+          "x": -367.7,
+          "z": 71,
+          "y": 0.5,
+          "speed": 0,
+          "yaw": 2.196
+        },
+        {
+          "x": -359.9,
+          "z": 65.4,
+          "y": 0.5,
+          "speed": 0,
+          "yaw": 2.199
+        }
+      ],
+      "gear": "R"
+    },
+    "index": 170,
+    "reverse": true,
+    "control": [
+      -0.26429056664600165,
+      0,
+      0,
+      true
+    ]
+  },
+  "protocol": "bounded forward and reverse course",
+  "outcome": "stopped on unresolved progress failure"
+}

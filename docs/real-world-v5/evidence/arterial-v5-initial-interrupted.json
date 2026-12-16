@@ -1,0 +1,297 @@
+{
+  "targetSeconds": 1800,
+  "hostGaps": [
+    {
+      "atActiveSeconds": 26,
+      "seconds": 10.680447750000006
+    },
+    {
+      "atActiveSeconds": 32,
+      "seconds": 37.45325045800001
+    },
+    {
+      "atActiveSeconds": 55,
+      "seconds": 11.035128000000011
+    },
+    {
+      "atActiveSeconds": 100,
+      "seconds": 8.644413791
+    },
+    {
+      "atActiveSeconds": 126,
+      "seconds": 9.824842875000002
+    },
+    {
+      "atActiveSeconds": 137,
+      "seconds": 8.411798375000012
+    },
+    {
+      "atActiveSeconds": 147,
+      "seconds": 8.332541708000004
+    }
+  ],
+  "samples": [
+    {
+      "seconds": 0,
+      "position": [
+        -503.3999938964844,
+        183.8000030517578
+      ],
+      "speed": 0,
+      "heapMiB": 80.41561985015869,
+      "afterGcMiB": 46.77605152130127,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 16,
+        "Framebuffer": 46,
+        "Buffer": 1183,
+        "Program": 33,
+        "VertexArray": 354
+      },
+      "fps": 10.78167115902965,
+      "medianMs": 16.699999999999932,
+      "p95Ms": 416.60000000000036,
+      "draws": 183
+    },
+    {
+      "seconds": 32,
+      "position": [
+        -351.0829772949219,
+        63.67446517944336
+      ],
+      "speed": 41,
+      "heapMiB": 69.50282096862793,
+      "afterGcMiB": 48.47257995605469,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 16,
+        "Framebuffer": 46,
+        "Buffer": 1357,
+        "Program": 33,
+        "VertexArray": 407
+      },
+      "fps": 42.22347328809741,
+      "medianMs": 16.69999999999709,
+      "p95Ms": 50.099999999998545,
+      "draws": 153
+    },
+    {
+      "seconds": 61,
+      "position": [
+        -338.0549621582031,
+        43.96427536010742
+      ],
+      "speed": 0,
+      "heapMiB": 68.59671020507812,
+      "afterGcMiB": 50.49746608734131,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 19,
+        "Framebuffer": 83,
+        "Buffer": 1477,
+        "Program": 61,
+        "VertexArray": 645,
+        "Renderbuffer": 1
+      },
+      "fps": 48.729930723494036,
+      "medianMs": 16.69999999999709,
+      "p95Ms": 33.30000000000291,
+      "draws": 155
+    },
+    {
+      "seconds": 91,
+      "position": [
+        -333.7574768066406,
+        37.57002258300781
+      ],
+      "speed": 18,
+      "heapMiB": 60.32370567321777,
+      "afterGcMiB": 50.77541446685791,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 19,
+        "Framebuffer": 83,
+        "Buffer": 1481,
+        "Program": 70,
+        "VertexArray": 806,
+        "Renderbuffer": 1
+      },
+      "fps": 52.56492723325563,
+      "medianMs": 16.699999999982538,
+      "p95Ms": 33.30000000001746,
+      "draws": 155
+    },
+    {
+      "seconds": 125,
+      "position": [
+        -336.27862548828125,
+        38.6647834777832
+      ],
+      "speed": 17,
+      "heapMiB": 54.09250354766846,
+      "afterGcMiB": 51.40510845184326,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 21,
+        "Framebuffer": 119,
+        "Buffer": 1485,
+        "Program": 91,
+        "VertexArray": 1084,
+        "Renderbuffer": 1
+      },
+      "fps": 58.99204415514098,
+      "medianMs": 16.699999999982538,
+      "p95Ms": 16.79999999998836,
+      "draws": 144
+    }
+  ],
+  "sectors": [
+    "-2_0"
+  ],
+  "meters": 260.4312468220799,
+  "movingSeconds": 27.58215578899995,
+  "resets": 0,
+  "recoveries": 12,
+  "errors": [],
+  "vehicle": "Pulse GT",
+  "traffic": true,
+  "tour": {
+    "completed": [],
+    "recoveries": [
+      {
+        "seconds": 49.782909416999985,
+        "x": -334.9007568359375,
+        "z": 37.427486419677734,
+        "y": 0,
+        "edge": 49267,
+        "offset": 12.082234048222828,
+        "remaining": 263.5617643402827,
+        "yaw": 0.7556163519028953,
+        "leader": null,
+        "passing": false,
+        "gear": "1",
+        "nearby": [
+          {
+            "x": -317.2,
+            "z": 51.7,
+            "y": 0.5,
+            "speed": 0,
+            "yaw": -1.102
+          }
+        ]
+      },
+      {
+        "seconds": 54.87803441699999,
+        "x": -336.4049377441406,
+        "z": 38.97245407104492,
+        "y": 0,
+        "yaw": -0.04349956779760232,
+        "reason": "Looked for a connected lane using gamepad recovery"
+      },
+      {
+        "seconds": 66.79238925099997,
+        "x": -334.3511047363281,
+        "z": 37.688724517822266,
+        "y": 0,
+        "yaw": 0.9858514952127816,
+        "reason": "Looked for a connected lane using gamepad recovery"
+      },
+      {
+        "seconds": 74.04806279199997,
+        "x": -334.8441162109375,
+        "z": 39.363319396972656,
+        "y": 0,
+        "yaw": 0.5962364497867138,
+        "reason": "Looked for a connected lane using gamepad recovery"
+      },
+      {
+        "seconds": 83.10905629199998,
+        "x": -334.3921203613281,
+        "z": 37.343406677246094,
+        "y": 0,
+        "yaw": 1.2022621786570482,
+        "reason": "Looked for a connected lane using gamepad recovery"
+      },
+      {
+        "seconds": 92.16281025099997,
+        "x": -336.7447814941406,
+        "z": 39.422462463378906,
+        "y": 0,
+        "yaw": 0.12801670675128035,
+        "reason": "Looked for a connected lane using gamepad recovery"
+      },
+      {
+        "seconds": 99.82854625099998,
+        "x": -335.47784423828125,
+        "z": 38.71064376831055,
+        "y": 0,
+        "yaw": 0.9657242434906876,
+        "reason": "Looked for a connected lane using gamepad recovery"
+      },
+      {
+        "seconds": 109.50779495999996,
+        "x": -337.28045654296875,
+        "z": 39.47792434692383,
+        "y": 0,
+        "yaw": 0.5433900079575525,
+        "reason": "Looked for a connected lane using gamepad recovery"
+      },
+      {
+        "seconds": 118.02950504299997,
+        "x": -336.80963134765625,
+        "z": 38.32780075073242,
+        "y": 0,
+        "yaw": 0.9743591963055901,
+        "reason": "Looked for a connected lane using gamepad recovery"
+      },
+      {
+        "seconds": 126.21821329299996,
+        "x": -338.0179138183594,
+        "z": 40.21617889404297,
+        "y": 0,
+        "yaw": 0.08624949853996958,
+        "reason": "Looked for a connected lane using gamepad recovery"
+      },
+      {
+        "seconds": 137.46520995999995,
+        "x": -335.185302734375,
+        "z": 39.624691009521484,
+        "y": 0,
+        "yaw": 1.1093209438270017,
+        "reason": "Looked for a connected lane using gamepad recovery"
+      },
+      {
+        "seconds": 147.35616141799994,
+        "x": -338.5812683105469,
+        "z": 40.38195037841797,
+        "y": 0,
+        "yaw": 0.5046614164781948,
+        "reason": "Looked for a connected lane using gamepad recovery"
+      }
+    ],
+    "restarts": [],
+    "layout": "arterial"
+  },
+  "automaticRecoveries": 0,
+  "actualSeconds": 148.88723491799993,
+  "distanceFromStart": 221.34539466502613,
+  "chunkRequests": 25,
+  "sectorMedianMs": 28.703,
+  "sectorP95Ms": 43.915,
+  "wallSeconds": 243.269657875,
+  "stall": {
+    "position": [
+      -337.1122741699219,
+      43.69099044799805
+    ],
+    "gear": "N",
+    "nearby": [],
+    "control": [
+      0,
+      0,
+      0,
+      true
+    ],
+    "reason": "No sustained route progress for 120 active seconds"
+  }
+}

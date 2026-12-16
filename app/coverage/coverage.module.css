@@ -1,0 +1,15 @@
+.page{max-width:1000px;margin:auto;padding:clamp(24px,6vw,76px) clamp(18px,5vw,48px);color:#f1f3e9}
+.page nav{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:clamp(26px,5vw,56px)}
+.page a{color:#a8ddcb;text-decoration:underline;text-underline-offset:3px}
+.page a:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.page h1{font-size:clamp(36px,7vw,70px);line-height:1.08;margin:0 0 14px;letter-spacing:-.055em}
+.page h2{font-size:clamp(19px,4vw,25px);margin:0 0 16px}
+.page h3{font-size:15px;margin:0}
+.page p,.page li,.page small{color:#bbc8bd;line-height:1.55}
+.page section{margin:36px 0}
+.metrics,.sequences{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,228px),1fr));gap:10px;margin:0}
+.metrics div,.sequences article{background:#172629;border:1px solid #344a45;border-radius:10px;padding:16px}
+.metrics dt{font-size:13px;font-weight:600}
+.metrics dd{margin:8px 0 3px;font-size:26px;letter-spacing:-.035em;color:#e8d6ac;font-variant-numeric:tabular-nums}
+.page ul{padding-left:19px;margin:0}
+.attribution{font-size:12px}

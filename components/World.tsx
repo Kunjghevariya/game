@@ -2,13 +2,14 @@
 
 import { useFrame, useThree } from "@react-three/fiber";
 import { RigidBody, useRapier } from "@react-three/rapier";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as T from "three";
 import { type ChunkLoader } from "@/game/chunks";
 import { chunkAt, insidePolygon, projectOnRoad, type Chunk, type City, type Point, type Road } from "@/game/geo";
 import { gableFaces, gablePoints, mappedGable, type Gable } from "@/game/mapped-roof";
 import { CollisionGeometry } from "@/game/collision";
-import { exposedBridgeEdge, overheadRoadAt, roadInHeightRange, sameLevelRoadAt, speedBreaker } from "@/game/road-detail";
+import { medianClear, exposedBridgeEdge, overheadRoadAt, roadInHeightRange, sameLevelRoadAt, speedBreaker } from "@/game/road-detail";
+import { RoadInspectionLines } from "./RoadInspection";
 import { presets, useGame } from "@/game/store";
 import { hdrEnvironments, randomFor as rng, streetArt } from "./WorldArt";
 import { ReconstructedStreets } from "./Reconstruction";
@@ -130,7 +131,7 @@ function buildChunk(data:Chunk,near:boolean,realLife:boolean,trees:Point[], meta
   });
   const treeSpots=new Set<string>();
   const tree=(x:number,z:number,random:()=>number,small=false,mapped=false)=>{
-    if(!mapped&&trees.some(point=>Math.hypot(x-point[0],z-point[1])<4))return;
+    if(!mapped&&(trees.some(point=>Math.hypot(x-point[0],z-point[1])<4)||sameLevelRoadAt(x,z,0,network)))return;
     const id=`${Math.round(x/8)}_${Math.round(z/8)}`;
     if(treeSpots.has(id)||buildingBoxes.some(([x0,z0,x1,z1])=>x>=x0&&x<=x1&&z>=z0&&z<=z1)||data.w.some(w=>insidePolygon(x,z,w)))return;
     treeSpots.add(id);
@@ -182,13 +183,15 @@ function buildChunk(data:Chunk,near:boolean,realLife:boolean,trees:Point[], meta
     }
     const humps=speedBreaker(r);
     for(const ramp of humps)ribbon(details,ramp,ramp[4],0,0,curb);
-    if(near&&humps.length)for(let i=0;i<6;i++)ribbon(marks,humps[1],.24,(i-2.5)*w*.13,.006,ochre);
+    if(near&&humps.length)for(let i=0;i<6;i++)ribbon(marks,humps[2],.24,(i-2.5)*w*.13,.006,ochre);
     if(near&&rank>=4&&w>11&&!r[8]&&length>23){
       const t=Math.min(.34,6/length);
       const divider:Road=[x+(x1-x)*t,z+(z1-z)*t,x1-(x1-x)*t,z1-(z1-z)*t,.62,y+(y1-y)*t,y1-(y1-y)*t,rank,0];
-      dividers.push(divider);
-      ribbon(trims,divider,.62,0,.22,concrete);
-      if(length>29)ribbon(marks,divider,.095,.42,.107,ochre);
+      if(medianClear(r,network)){
+        dividers.push(divider);
+        ribbon(trims,divider,.62,0,.22,concrete);
+        if(length>29)ribbon(marks,divider,.095,.42,.107,ochre);
+      }
     }
     if(rank>=2&&near){
       const repeat=10;
@@ -336,8 +339,9 @@ const Sector=memo(function Sector({id,data,detail,collision,loader,art,shadows,r
   </>;
 });
 
-export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader;onSectors:(sectors:Chunk[])=>void}) {
+export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader;onSectors:(sectors:[string,Chunk][])=>void}) {
   const quality=useGame(s=>s.quality);
+  const roadInspection=useGame(s=>s.roadInspection);
   const route=useGame(s=>s.route), pilot=useGame(s=>s.pilot), realLife=useGame(s=>s.realLife);
   const footprints=useGame(s=>s.captureFootprints);
   const skip=useMemo(()=>new Set(realLife?Object.values(footprints).flat():[]),[footprints,realLife]);
@@ -415,7 +419,7 @@ export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader
     return ()=>{active=false;};
   },[center,loader,preset.radius]);
   useEffect(()=>{
-    onSectors(sectors.map(([,chunk])=>chunk));
+    onSectors(sectors);
     if(sectors.length&&loader.canTravel([city.spawn[0],city.spawn[1]],[city.spawn[0],city.spawn[1]],5)&&!useGame.getState().ready)useGame.setState({ready:true});
   },[sectors,onSectors,loader,city.spawn]);
   const navGeometry=useMemo(()=>{
@@ -450,7 +454,10 @@ export function CityWorld({city,loader,onSectors}: {city:City;loader:ChunkLoader
       const [x,z]=id.split("_").map(Number);
       const [a,b]=cell.split("_").map(Number);
       const cells=Math.max(Math.abs(a-x),Math.abs(b-z));
-      return <Sector key={id} id={id} data={data} loader={loader} detail={cells<=1 || quality==="Ultra"} collision={cells<=1} realLife={realLife} trees={trees.get(id)??noTrees} metadata={metadata} skip={skip} network={networks.get(id)??noRoadContext} art={art} shadows={preset.shadows>0&&cells<=1}/>;
+      return <Fragment key={id}>
+        <Sector id={id} data={data} loader={loader} detail={cells<=1 || quality==="Ultra"} collision={cells<=1} realLife={realLife} trees={trees.get(id)??noTrees} metadata={metadata} skip={skip} network={networks.get(id)??noRoadContext} art={art} shadows={preset.shadows>0&&cells<=1}/>
+        {roadInspection&&cells<=1&&<RoadInspectionLines city={city} chunk={data}/>}
+      </Fragment>;
     })}
   </>;
 }

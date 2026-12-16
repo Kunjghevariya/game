@@ -1,6 +1,24 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { City } from "../game/geo";
+import { serviceSites } from "../game/services";
 
-async function boot(page:Page) {
+test.beforeEach(async ({page})=>{
+  await page.addInitScript(()=>{
+    const key="surat-settings-v1";
+    const settings=JSON.parse(localStorage.getItem(key)||"{}");
+    if(settings.realLife===undefined)localStorage.setItem(key,JSON.stringify({...settings,realLife:false}));
+  });
+});
+
+async function boot(page:Page,options?:{softwareGraphics:"Low"}) {
+  if(options&&process.env.SURAT_E2E_LOW_GRAPHICS==="1"){
+    // Keep rendering enabled on software-backed runners using the game's Low preset.
+    await page.addInitScript(quality=>{
+      const key="surat-settings-v1";
+      const settings=JSON.parse(localStorage.getItem(key)||"{}");
+      if(settings.quality===undefined)localStorage.setItem(key,JSON.stringify({...settings,quality}));
+    },options.softwareGraphics);
+  }
   await page.goto("/");
   await expect(page.getByRole("heading",{name:"Explore Surat."})).toBeVisible();
   await expect(page.locator(".mode-tag .online")).toBeVisible({timeout:40_000});
@@ -15,6 +33,14 @@ async function brake(page:Page) {
   await page.keyboard.down("Space");
   await expect.poll(async()=>Number(await page.getByLabel("Speed in kilometres per hour",{exact:true}).textContent())).toBeLessThan(5);
   await page.keyboard.up("Space");
+}
+
+async function useTestGamepad(page:Page){
+  await page.addInitScript(()=>{
+    const pad={id:"Surat gameplay test",index:0,mapping:"standard",connected:true,axes:[0,0,0,0],timestamp:0,
+      buttons:Array.from({length:17},()=>({value:0,pressed:false,touched:false}))};
+    Object.defineProperty(navigator,"getGamepads",{value:()=>[pad]});
+  });
 }
 
 test("drive both prototype vehicle classes, switch cameras, walk and take off",async({page})=>{
@@ -75,13 +101,16 @@ test("load real PMTiles, route from search, and start and stop mission activity"
 });
 
 test("pause resumes play and applies weather, time and quality controls",async({page})=>{
-  await boot(page);
+  await boot(page,{softwareGraphics:"Low"});
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog",{name:"Paused"})).toBeVisible();
   await page.getByRole("button",{name:"Resume exploration"}).click();
   await expect(page.getByRole("dialog",{name:"Paused"})).toBeHidden();
   await page.getByRole("button",{name:"Settings",exact:true}).click();
   const settings=page.getByRole("dialog",{name:"Settings"});
+  const medium=settings.getByRole("button",{name:"Medium",exact:true});
+  await medium.click();
+  await expect(medium).toHaveAttribute("aria-pressed","true");
   await settings.getByRole("button",{name:"Low",exact:true}).click();
   await settings.getByRole("button",{name:"Rain",exact:true}).click();
   await expect(settings.getByRole("button",{name:"Rain",exact:true})).toHaveAttribute("aria-pressed","true");
@@ -105,6 +134,11 @@ test.describe("touch viewport",()=>{
     await expect(throttle).toBeVisible();
     const bounds=await throttle.boundingBox();
     expect(bounds).toBeTruthy();
+    const handbrake=await page.getByRole("button",{name:"Handbrake",exact:true}).boundingBox();
+    const speedometer=await page.locator(".speedometer").boundingBox();
+    expect(handbrake).toBeTruthy();
+    expect(speedometer).toBeTruthy();
+    expect(speedometer!.y+speedometer!.height).toBeLessThan(handbrake!.y);
     const client=await page.context().newCDPSession(page);
     const x=bounds!.x+bounds!.width/2,y=bounds!.y+bounds!.height/2;
     await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y}]});
@@ -123,11 +157,7 @@ test("finish a landmark hunt by flying to Dutch Garden and keep the discovery af
   page.on("response",r=>{
     if(r.ok()&&r.url().includes("/data/chunks/"))nearChunks.add(r.url());
   });
-  await page.addInitScript(()=>{
-    const pad={id:"Landmark route test",index:0,mapping:"standard",connected:true,axes:[0,0,0,0],timestamp:0,
-      buttons:Array.from({length:17},()=>({value:0,pressed:false,touched:false}))};
-    Object.defineProperty(navigator,"getGamepads",{value:()=>[pad]});
-  });
+  await useTestGamepad(page);
   await boot(page);
   await page.getByRole("button",{name:/Landmark hunt Discover/}).click();
   await expect(page.locator(".route-hud")).toContainText("Dutch Garden");
@@ -174,7 +204,7 @@ test("Gujarati and Hindi settings survive reload and photo mode downloads a PNG"
   const faults:string[]=[];
   page.on("pageerror",e=>faults.push(e.message));
   page.on("console",message=>{if(message.type()==="error"&&message.text().includes("Shader Error"))faults.push(message.text());});
-  await boot(page);
+  await boot(page,{softwareGraphics:"Low"});
   await page.getByRole("button",{name:"Settings",exact:true}).click();
   await page.getByRole("button",{name:"ગુજરાતી",exact:true}).click();
   await expect(page.locator("html")).toHaveAttribute("lang","gu");
@@ -200,16 +230,34 @@ test("Gujarati and Hindi settings survive reload and photo mode downloads a PNG"
 
 test("fuel service charges credits and restores the correct vehicle at the station",async({page})=>{
   await page.addInitScript(()=>localStorage.setItem("surat-garage-v2",JSON.stringify({balance:250,fleet:{sports:{fuel:55,condition:88}}})));
-  await boot(page);
+  await useTestGamepad(page);
+  await boot(page,{softwareGraphics:"Low"});
   await expect(page.locator(".vehicle-status button")).toContainText(/55%|56%/);
-  await page.keyboard.down("w");
-  await page.waitForTimeout(1850);
-  await page.keyboard.up("w");
-  await brake(page);
+  const {readFile}=await import("node:fs/promises");
+  const city=JSON.parse(await readFile("public/data/city.json","utf8")) as City;
+  const fuelStop=serviceSites(city).find(site=>site.id==="nanpura-fuel");
+  if(!fuelStop)throw new Error("The city data does not include the Nanpura fuel stop");
+  // Stop on a browser frame so slow remote polling cannot keep the accelerator held past the station.
+  const stopped=await page.waitForFunction(([x,z])=>{
+    const hud=document.querySelector<HTMLElement>(".place-hud");
+    if(!hud)return false;
+    const {worldX,worldZ,speed}=hud.dataset;
+    const distance=Math.hypot(Number(worldX)-x,Number(worldZ)-z);
+    const {buttons}=navigator.getGamepads()[0]!;
+    const handbrake=buttons[0]!,throttle=buttons[7]!;
+    if(!handbrake.pressed&&distance>=17){
+      Object.assign(throttle,{pressed:true,value:.55});
+      return false;
+    }
+    Object.assign(throttle,{pressed:false,value:0});
+    Object.assign(handbrake,{pressed:true,value:1});
+    return Number(speed)<=5?distance:false;
+  },fuelStop.point,{polling:"raf",timeout:35_000});
+  expect(await stopped.jsonValue()).toBeLessThan(19);
   await page.getByRole("button",{name:"Open services"}).click();
   const service=page.getByRole("dialog",{name:"Services"});
   const station=service.locator(".service-row").filter({hasText:"Nanpura Fuel Stop"});
-  await station.getByRole("button",{name:/Fuel · \d+/}).click({timeout:6000});
+  await station.getByRole("button",{name:/Fuel · \d+/}).click();
   await expect(service.getByText("Fuel purchased",{exact:true})).toBeVisible();
   await expect(service.locator(".service-status")).toContainText("100%");
   await expect(service.locator(".service-status")).toContainText("213");
@@ -240,10 +288,7 @@ test("walk into Nanpura Motor Works, move in the room and return outside",async(
 });
 
 test("optional weather applies a requested monsoon snapshot and standard gamepad throttle moves the car",async({page})=>{
-  await page.addInitScript(()=>{
-    const buttons=Array.from({length:17},()=>({pressed:false,value:0,touched:false}));
-    Object.defineProperty(navigator,"getGamepads",{value:()=>[{connected:true,mapping:"standard",axes:[0,0,0,0],buttons}]});
-  });
+  await useTestGamepad(page);
   let requested=0;
   await page.route("https://api.open-meteo.com/v1/forecast**",async route=>{
     requested++;
@@ -269,17 +314,17 @@ test("optional weather applies a requested monsoon snapshot and standard gamepad
   });
 });
 
-test("all seven vehicle assets load and move under their own power",async({page})=>{
+test("all eight vehicle assets load and move under their own power",async({page})=>{
   const faults:string[]=[];
   const requested=new Set<string>();
   page.on("pageerror",e=>faults.push(e.message));
   page.on("response",r=>{
     if(r.ok()&&r.url().includes("/models/"))requested.add(new URL(r.url()).pathname);
   });
-  await boot(page);
+  await boot(page,{softwareGraphics:"Low"});
   for(const [name,id] of [
     ["Pulse GT","sports"],["Apex 900","motorcycle"],["Terra X","suv"],["Metro S","sedan"],
-    ["Tempo","scooter"],["Surat Auto","rickshaw"],["Tapi Transit","bus"],
+    ["Metro H","hatchback"],["Tempo","scooter"],["Surat Auto","rickshaw"],["Tapi Transit","bus"],
   ]){
     const card=page.getByRole("button",{name:new RegExp(`^Select ${name},`)});
     await card.click();
@@ -293,7 +338,7 @@ test("all seven vehicle assets load and move under their own power",async({page}
 });
 
 test("independent mixer levels persist, mute stays muted, and reset restores defaults",async({page})=>{
-  await boot(page);
+  await boot(page,{softwareGraphics:"Low"});
   await page.getByRole("button",{name:"Settings",exact:true}).click();
   const settings=page.getByRole("dialog",{name:"Settings"});
   await settings.getByText("Spatial audio mixer",{exact:true}).click();
@@ -356,6 +401,14 @@ test("Real Life preview mounts a nearby licensed GLB fixture",async({page})=>{
 
 test("the audio graph produces a signal and the master mute silences its output",async({page})=>{
   await page.addInitScript(()=>{
+    const NativeContext=window.AudioContext;
+    if("setSinkId" in NativeContext.prototype){
+      window.AudioContext=new Proxy(NativeContext,{
+        construct(Context,[options]){
+          return Reflect.construct(Context,[{...options,sinkId:{type:"none"}}]);
+        },
+      });
+    }
     const create=AudioContext.prototype.createDynamicsCompressor;
     AudioContext.prototype.createDynamicsCompressor=function(){
       const compressor=create.call(this);

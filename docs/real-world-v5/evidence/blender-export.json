@@ -1,0 +1,21 @@
+{
+  "host": "Apple M3",
+  "software": "Blender 5.3.1",
+  "build": "6dba84d904e6",
+  "fixture": "procedural export smoke test",
+  "reconstructedBuildings": 0,
+  "exports": [
+    {
+      "role": "visual",
+      "bytes": 1792,
+      "version": 2,
+      "sha256": "cc7e51304cf478392c00f2f2332013b426eb89bb67d462dec4229aa33215ca5d"
+    },
+    {
+      "role": "collision",
+      "bytes": 1828,
+      "version": 2,
+      "sha256": "976e3513026f5c55a6b93509e94e4df74e07121974cc6eace35283d0a1b114f5"
+    }
+  ]
+}

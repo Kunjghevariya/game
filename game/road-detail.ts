@@ -3,7 +3,9 @@ import { projectOnRoad, type Road } from "./geo";
 export function speedBreaker(road:Road):Road[]{
   const [x,z,xx,zz,width,y,yy,rank,oneway]=road;
   if(rank<1||rank>2||y>.1||yy>.1||Math.hypot(xx-x,zz-z)<=22||Math.abs(Math.round(x*7+z*13))%11!==0)return [];
-  const profile=[[.43,.053],[.468,.16],[.521,.16],[.56,.053]];
+  // Return the approach to the actual ground surface so a short bonnet
+  // does not meet a vertical face before the front axle reaches the ramp.
+  const profile=[[.35,-.14],[.415,-.02],[.478,.13],[.522,.13],[.585,-.02],[.65,-.14]];
   return profile.slice(0,-1).map(([t,height],i)=>{
     const [end,nextHeight]=profile[i+1];
     return [
@@ -20,16 +22,18 @@ export function roadSlice(road:Road,from:number,to:number):Road {
     y+(yy-y)*from,y+(yy-y)*to,rank,direction];
 }
 
-export function roadInHeightRange(x:number,z:number,minimum:number,maximum:number,roads:Road[],exclude:Road){
+export function roadInHeightRange(x:number,z:number,minimum:number,maximum:number,roads:Road[],exclude?:Road){
   return roads.some(road=>{
     if(road===exclude||road[7]<0)return false;
     if(maximum<Math.min(road[5],road[6])||minimum>Math.max(road[5],road[6]))return false;
+    const [x0,z0,x1,z1,width]=road,margin=width*.5+.27;
+    if(x<Math.min(x0,x1)-margin||x>Math.max(x0,x1)+margin||z<Math.min(z0,z1)-margin||z>Math.max(z0,z1)+margin)return false;
     const hit=projectOnRoad(x,z,road);
-    return hit.y>=minimum&&hit.y<=maximum&&hit.distance<road[4]*.5+.27;
+    return hit.y>=minimum&&hit.y<=maximum&&hit.distance<margin;
   });
 }
 
-export function sameLevelRoadAt(x:number,z:number,y:number,roads:Road[],exclude:Road){
+export function sameLevelRoadAt(x:number,z:number,y:number,roads:Road[],exclude?:Road){
   return roadInHeightRange(x,z,y-.58,y+.58,roads,exclude);
 }
 
@@ -63,4 +67,19 @@ export function exposedBridgeEdge(road:Road,offset:number,network:Road[]):Road[]
   }
   if(start!==null)spans.push(roadSlice(road,start,1));
   return spans;
+}
+
+export function medianClear(road:Road,network:Road[],edge=.31) {
+  const length=Math.hypot(road[2]-road[0],road[3]-road[1]);
+  if(length<.2)return false;
+  const nx=(road[3]-road[1])/length,nz=(road[0]-road[2])/length;
+  const samples=Math.max(2,Math.ceil(length/2.5));
+  for(let i=0;i<=samples;i++){
+    const inset=Math.min(.42,9/length);
+    const along=inset+(1-2*inset)*i/samples;
+    const x=road[0]+(road[2]-road[0])*along,z=road[1]+(road[3]-road[1])*along;
+    const height=road[5]+(road[6]-road[5])*along;
+    if([-edge,0,edge].some(offset=>roadInHeightRange(x+nx*offset,z+nz*offset,height-.34,height+.34,network,road)))return false;
+  }
+  return true;
 }

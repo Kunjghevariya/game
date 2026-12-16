@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect} from "react";
-import {audioChannels,audioWorld,audibleMaster,spatialSample,type AudioChannel} from "./audio-model";
+import {audioChannels,audioWorld,audibleMaster,spatialSample,engineCrossfade,recordingRate,boundedAudioCache,type Recording,type AudioChannel} from "./audio-model";
 import {look} from "./input";
 import {useGame} from "./store";
 
@@ -43,19 +43,27 @@ function riderMixer(context:AudioContext){
   const master=context.createGain(), limiter=context.createDynamicsCompressor();
   limiter.threshold.value=-10;limiter.knee.value=8;limiter.ratio.value=11;
   limiter.attack.value=.007;limiter.release.value=.14;
-  master.gain.value=0;master.connect(limiter).connect(context.destination);
+  const peak=context.createDynamicsCompressor();
+  peak.threshold.value=-3;peak.knee.value=0;peak.ratio.value=20;peak.attack.value=.001;peak.release.value=.07;
+  master.gain.value=0;master.connect(limiter).connect(peak).connect(context.destination);
   const room=context.createConvolver(), wet=context.createGain();
   room.buffer=synth(context,"room");wet.gain.value=0;
   room.connect(wet).connect(master);
+  const cabinFilters:Partial<Record<AudioChannel,BiquadFilterNode>>={};
   const buses=Object.fromEntries(audioChannels.map(key=>{
     const node=context.createGain();
-    node.connect(master);
-    if(key!=="radio")node.connect(room);
+    if(key!=="radio"){
+      const filter=context.createBiquadFilter();filter.type="lowpass";filter.frequency.value=12000;
+      cabinFilters[key]=filter;
+      node.connect(filter);filter.connect(master);filter.connect(room);
+    }else node.connect(master);
     return [key,node];
   })) as Record<AudioChannel,GainNode>;
-  const cache=new Map<string,Promise<AudioBuffer|null>>();
+  const cache=boundedAudioCache<Promise<AudioBuffer|null>>(24);
   const loops=new Map<string,Loop>();
   const pending=new Set<string>();
+  const retiring=new Map<string,number>();
+  const recordings=new Map<string,Recording[]>();
   const oneShots=new Set<AudioBufferSourceNode>();
   const abort=new AbortController();
   let disposed=false;
@@ -63,22 +71,36 @@ function riderMixer(context:AudioContext){
   let activeEngine="";
   let lastHorn=look.horn,lastShift=useGame.getState().shiftEvent,lastStep=audioWorld.step,lastImpact=audioWorld.impact;
   const wind=synth(context,"wind"),market=synth(context,"market"),step=synth(context,"steps"),impact=synth(context,"impact"),radio=synth(context,"radio");
-  const buffer=(file:string)=>{
-    const current=cache.get(file);
-    if(current)return current;
-    const next=fetch(`${assetRoot}/audio/${file}.wav`,{signal:abort.signal}).then(response=>{
-      if(!response.ok)throw new Error("Audio asset unavailable");
-      return response.arrayBuffer();
-    }).then(bytes=>context.decodeAudioData(bytes)).catch(()=>null);
-    cache.set(file,next);
-    return next;
-  };
+  void fetch(`${assetRoot}/v4/audio/manifest.json`,{signal:abort.signal}).then(async response=>{
+    if(!response.ok)return;
+    const pack=await response.json();
+    if(disposed||pack.schema!==1||!Array.isArray(pack.recordings)||pack.recordings.length>60)return;
+    for(const entry of pack.recordings as Recording[]){
+      if(typeof entry?.file!=="string"||!/^[a-z0-9-]+\.(wav|ogg|mp3)$/.test(entry.file)||typeof entry.slot!=="string"||
+        !Number.isFinite(entry.level)||entry.level<0||entry.level>1||!entry.author||!entry.licence||!entry.reference)continue;
+      if(entry.slot.startsWith("engine:")&&(!Number.isFinite(entry.rpm)||entry.rpm!<0||entry.rpm!>1))continue;
+      const group=recordings.get(entry.slot)??[];
+      if(!group.some(other=>other.rpm===entry.rpm&&other.loadBand===entry.loadBand))group.push(entry);
+      recordings.set(entry.slot,group);
+    }
+    for(const group of recordings.values())group.sort((a,b)=>(a.rpm??0)-(b.rpm??0));
+  }).catch(()=>{});
+  const decode=(url:string)=>cache.get(url,()=>fetch(url,{signal:abort.signal}).then(response=>{
+    if(!response.ok||Number(response.headers.get("content-length"))>4_000_000)throw Error("Audio asset unavailable");
+    return response.arrayBuffer();
+  }).then(bytes=>{
+    if(bytes.byteLength>4_000_000||disposed)throw Error("Audio asset exceeds the voice budget");
+    return context.decodeAudioData(bytes);
+  }).then(data=>data.duration>45?null:data).catch(()=>null));
+  const buffer=(file:string)=>decode(`${assetRoot}/audio/${file}.wav`);
+  const recorded=(take:Recording)=>decode(`${assetRoot}/v4/audio/${take.file}`);
   const remove=(key:string)=>{
     const voice=loops.get(key);
     if(!voice)return;
     voice.source.stop();
     voice.source.disconnect();voice.filter.disconnect();voice.pan.disconnect();voice.gain.disconnect();
     loops.delete(key);
+    retiring.delete(key);
   };
   const create=(key:string,sourceBuffer:AudioBuffer,channel:AudioChannel)=>{
     const source=context.createBufferSource(),gain=context.createGain(),pan=context.createStereoPanner(),filter=context.createBiquadFilter();
@@ -123,6 +145,13 @@ function riderMixer(context:AudioContext){
 
   function tick(){
     const game=useGame.getState();
+    const cabin=game.audioProfile==="Cabin"||game.audioProfile==="Auto"&&game.mode==="drive"&&game.camera==="Cockpit";
+    ramp(limiter.threshold,game.wideDynamics?-4:-10,context,.18);
+    ramp(limiter.ratio,game.wideDynamics?4:11,context,.18);
+    for(const channel of audioChannels){
+      const filter=cabinFilters[channel];
+      if(filter)ramp(filter.frequency,cabin?(channel==="engine"?2850:channel==="effects"?2200:1250):12000,context,.12);
+    }
     const active=game.ready&&!game.paused&&!document.hidden;
     const scalar=audibleMaster(game.audio,!active,game.volume);
     ramp(master.gain,scalar,context,.040);
@@ -133,23 +162,53 @@ function riderMixer(context:AudioContext){
     const file=`engine-${game.vehicle}`;
     if(activeEngine!==file){
       engineVersion++;
-      remove(activeEngine);remove(activeEngine+"-load");
+      for(const key of loops.keys())if(key.startsWith("player:"))remove(key);
       activeEngine=file;
     }
+    const currentTakes=recordings.get(`engine:${game.vehicle}`)??[];
+    const currentKeys=new Set<string>();
     if(driving){
       const engine=buffer(file);
       const rate=.59+game.rpm*1.9;
-      mix(file,engine,"engine",game.fuel>0?.13+game.rpm*.18:0,rate,0,game.camera==="Cockpit"?1900:5200);
-      mix(file+"-load",engine,"engine",game.fuel>0?game.driveLoad*.16:0,rate*.512,-.03,570+game.rpm*780);
-      mix("tyre",buffer("tyre"),"effects",Math.min(.39,game.slip*.32+(game.braking?game.speed*.0009:0)),.81+game.speed*.005);
-    }else{
-      for(const name of [file,file+"-load","tyre"]){
-        const voice=loops.get(name);
-        if(voice)ramp(voice.gain.gain,0,context);
+      const gain=game.fuel>0?.13+game.rpm*.18:0;
+      if(currentTakes.length){
+        for(const {take,mix:weight} of engineCrossfade(currentTakes,game.rpm,game.driveLoad)){
+          const key=`player:${take.id}`;
+          currentKeys.add(key);
+          if(loops.has(key))mix(key,engine,"engine",gain*weight*take.level*(.8+.3*game.driveLoad),recordingRate(take.rpm!,game.rpm));
+          else mix(key,recorded(take).then(value=>value??engine),"engine",gain*weight*take.level,recordingRate(take.rpm!,game.rpm));
+        }
       }
+      if(!currentTakes.length||![...currentKeys].some(key=>loops.has(key))){
+        currentKeys.add("player:base");
+        mix("player:base",engine,"engine",gain,rate,0,5200);
+      }
+      currentKeys.add("player:load");
+      mix("player:load",engine,"engine",game.fuel>0?game.driveLoad*(currentTakes.some(take=>take.loadBand==="loaded")?.035:.13):0,rate*.512,-.03,570+game.rpm*780);
+      const tyre=recordings.get("effect:tyre")?.[0];
+      if(tyre&&loops.has("tyre"))remove("tyre");
+      const tyreSound=tyre?recorded(tyre).then(value=>value??buffer("tyre")):buffer("tyre");
+      mix(tyre?"recorded:tyre":"tyre",tyreSound,"effects",Math.min(.39,game.slip*.32+(game.braking?game.speed*.0009:0))*(tyre?.level??1),.81+game.speed*.005);
+    }else{
+      const tyre=loops.get("recorded:tyre")??loops.get("tyre");
+      if(tyre)ramp(tyre.gain.gain,0,context);
     }
-    mix("street",market,"ambience",enabled?(audioWorld.indoors?.035:.09+audioWorld.street*.18):0,.81,0,1250);
-    mix("river",wind,"ambience",enabled?audioWorld.river*.30:0,.62,-.17,740);
+    for(const [key,voice] of loops){
+      if(!key.startsWith("player:"))continue;
+      if(currentKeys.has(key)){retiring.delete(key);continue;}
+      ramp(voice.gain.gain,0,context);
+      const deadline=retiring.get(key);
+      if(deadline===undefined)retiring.set(key,context.currentTime+.4);
+      else if(context.currentTime>=deadline)remove(key);
+    }
+    const street=recordings.get("ambience:street")?.[0],river=recordings.get("ambience:river")?.[0];
+    if(street&&loops.has("street"))remove("street");
+    if(river&&loops.has("river"))remove("river");
+    const streetLevel=enabled?(audioWorld.indoors?.035:.09+audioWorld.street*.18):0;
+    if(street)mix("recorded:street",recorded(street).then(value=>value??market),"ambience",streetLevel*street.level,1,0,2500);
+    else mix("street",market,"ambience",streetLevel,.81,0,1250);
+    if(river)mix("recorded:river",recorded(river).then(value=>value??wind),"ambience",enabled?audioWorld.river*.30*river.level:0,1,-.17,1900);
+    else mix("river",wind,"ambience",enabled?audioWorld.river*.30:0,.62,-.17,740);
     mix("pedestrians",market,"pedestrian",enabled?audioWorld.people.length*.026:0,1.26,.14,1730);
     if(enabled&&game.weather!=="Clear"&&game.weather!=="Fog"){
       const storm=game.weather==="Monsoon"?"monsoon":"rain";
@@ -169,7 +228,13 @@ function riderMixer(context:AudioContext){
       else if(previous)ramp(previous.gain.gain,0,context);
     }
     mix("radio",radio,"radio",enabled&&game.channelLevels.radio>0?.31:0);
-    if(driving&&lastHorn!==look.horn)void buffer("horn").then(data=>play(data,"effects",.35));
+    if(driving&&lastHorn!==look.horn){
+      const origin={x:game.point[0]+Math.sin(game.yaw)*1.3,y:1.05,z:game.point[1]+Math.cos(game.yaw)*1.3,vx:0,vz:0,level:1};
+      const horn=spatialSample(audioWorld.ear,origin,95);
+      const take=recordings.get("effect:horn")?.[0];
+      const sample=take?recorded(take).then(value=>value??buffer("horn")):buffer("horn");
+      void sample.then(data=>play(data,"effects",.41*(cabin?.8:Math.max(.25,horn.gain))*(take?.level??1),1,horn.pan));
+    }
     if(driving&&lastShift!==game.shiftEvent&&game.speed>8)void buffer("shift").then(data=>play(data,"effects",.22));
     if(enabled&&lastStep!==audioWorld.step)play(step,"pedestrian",.27,.91+(audioWorld.step%3)*.075);
     if(driving&&lastImpact!==audioWorld.impact)play(impact,"effects",audioWorld.impactLevel*.56,.88);
@@ -177,7 +242,7 @@ function riderMixer(context:AudioContext){
   }
   const timer=setInterval(tick,58);
   return ()=>{
-    disposed=true;abort.abort();clearInterval(timer);
+    disposed=true;abort.abort();clearInterval(timer);cache.clear();
     for(const key of loops.keys())remove(key);
     for(const source of oneShots)source.stop();
     void context.close().catch(()=>{});

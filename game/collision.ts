@@ -20,7 +20,9 @@ export function vehicleHull({id,width,height,length,wheel}:Dimensions):HullPart[
   const deck=height*(bike?.51:id==="bus"?.58:.49)-.46-wheel*.32;
   const lower:HullPart={offset:[0,(floor+deck)*.5,0],half:[width*(bike?.34:.47),(deck-floor)*.5,length*.475]};
   const top=height*(bike?1.07:.98)-.46-wheel*.32;
-  const cab:HullPart={offset:[0,(deck+top)*.5,-length*(bike?.09:.045)],half:[width*(bike?.39:id==="bus"?.455:.40),(top-deck)*.5,length*(id==="bus"?.45:id==="rickshaw"?.33:.23)]};
+  const cabOffset=(bike||id==="hatchback") ? .09 : .045;
+  const cabReach=id==="bus"?.45:id==="rickshaw"?.33:id==="hatchback"?.30:.23;
+  const cab:HullPart={offset:[0,(deck+top)*.5,-length*cabOffset],half:[width*(bike?.39:id==="bus"?.455:.40),(top-deck)*.5,length*cabReach]};
   return [lower,cab];
 }
 

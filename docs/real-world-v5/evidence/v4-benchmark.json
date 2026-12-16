@@ -1,0 +1,33 @@
+{
+  "url": "http://localhost:3140",
+  "quality": "High",
+  "realLife": true,
+  "viewport": "1440x900",
+  "readyMs": 1622,
+  "initialBytes": 2049520,
+  "day": {
+    "fps": 60,
+    "medianMs": 16.69999999999891,
+    "p95Ms": 16.700000000000728,
+    "drawsMedian": 188,
+    "drawsP95": 267,
+    "heapMiB": 73.33185195922852,
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+    "drawingBuffer": [
+      1041,
+      566
+    ],
+    "webglResources": {
+      "Texture": 21,
+      "Framebuffer": 84,
+      "Renderbuffer": 1,
+      "Buffer": 1276,
+      "Program": 25,
+      "VertexArray": 365
+    },
+    "sectors": 25,
+    "sectorMedianMs": 5.299999997019768,
+    "sectorP95Ms": 10.5
+  },
+  "errors": []
+}

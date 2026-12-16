@@ -24,16 +24,16 @@ function connection(){
   return process;
 }
 
-export async function routeTo(start:Point,destination:Point){
+export async function routeTo(start:Point,destination:Point,elevation?:number){
   if(typeof Worker!=="undefined"){
     try{
       const process=connection(),id=++serial;
       return await new Promise<Point[]|null>((resolve,reject)=>{
         const timer=setTimeout(()=>{jobs.delete(id);reject(Error("GPS worker timed out"));},12_000);
         jobs.set(id,{resolve:route=>{clearTimeout(timer);resolve(route);},reject:()=>{clearTimeout(timer);reject(Error("GPS worker unavailable"));}});
-        process.postMessage({id,start,destination,url:new URL(`${dataRoot}/roads.json`,window.location.href).href});
+        process.postMessage({id,start,destination,elevation,url:new URL(`${dataRoot}/roads.json`,window.location.href).href});
       });
     }catch{/* Keep GPS available if a deployment blocks workers. */}
   }
-  return (await loadNetwork()).route(start,destination);
+  return (await loadNetwork()).route(start,destination,elevation);
 }

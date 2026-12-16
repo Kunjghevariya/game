@@ -1,0 +1,9 @@
+{
+  "recordings": [
+    {"id":"peugeot-107-idle-reference","file":"engine-idle.ogg","slot":"engine:sedan","rpm":0.19,"loadBand":"light","level":0.82,"author":"Joseph SARDIN","licence":"CC0-1.0","reference":"https://bigsoundbank.com/small-gasoline-engine-s0966.html","publishedOn":"2018-02-07","permissionConfirmed":true},
+    {"id":"peugeot-107-driving-reference","file":"engine-driving.ogg","slot":"engine:sedan","rpm":0.52,"loadBand":"loaded","level":0.74,"author":"Joseph SARDIN","licence":"CC0-1.0","reference":"https://bigsoundbank.com/car-on-a-road-s1286.html","publishedOn":"2019-04-09","permissionConfirmed":true},
+    {"id":"recorded-car-horn","file":"horn.ogg","slot":"effect:horn","level":0.82,"author":"DenisChardonnet","licence":"CC0-1.0","reference":"https://bigsoundbank.com/recent-car-horn-2-s0258.html","publishedOn":"2007-03-30","permissionConfirmed":true},
+    {"id":"recorded-tyre-squeal","file":"tyre.ogg","slot":"effect:tyre","level":0.64,"author":"Dorian CLAIR","licence":"CC0-1.0","reference":"https://bigsoundbank.com/screeching-tires-4-s2371.html","publishedOn":"2021-05-06","permissionConfirmed":true},
+    {"id":"recorded-crossroads-reference","file":"street.ogg","slot":"ambience:street","level":0.63,"author":"Joseph SARDIN","licence":"CC0-1.0","reference":"https://bigsoundbank.com/street-and-roads-s0608.html","publishedOn":"2013-01-05","permissionConfirmed":true}
+  ]
+}

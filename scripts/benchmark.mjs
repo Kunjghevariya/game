@@ -57,13 +57,14 @@ try{
  });
  const start=Date.now();
  await page.goto(url,{waitUntil:"domcontentloaded"});
- await page.getByText("Free roam",{exact:true}).waitFor({timeout:30000});
+ await page.locator(".mode-tag .online").waitFor({timeout:30000});
  const readyMs=Date.now()-start;
  await page.waitForTimeout(Math.max(0,5000-readyMs));
  const initialBytes=transferred;
- if(realism){
-   await page.getByRole("button",{name:"Real Life Mode",exact:true}).click();
-   await page.getByText("Real Life Mode",{exact:true}).last().waitFor();
+ const life=page.getByRole("button",{name:"Real Life Mode",exact:true});
+ if(await life.count()&&((await life.getAttribute("aria-pressed"))==="true")!==realism){
+   await life.click();
+   await page.locator(".mode-tag").filter({hasText:realism?"Real Life Mode":"Free roam"}).waitFor();
  }
  async function setTime(hour,weather="Clear"){
    await page.getByRole("button",{name:"Settings",exact:true}).click();

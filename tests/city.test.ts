@@ -86,8 +86,8 @@ test("all mission types generate distinct attainable stops with the correct time
   assert.equal(createMission("taxi",[],start,10_000),null);
 });
 
-test("seven vehicle classes have compressed GLB assets and matching garage previews",async()=>{
-  assert.equal(vehicles.length,7);
+test("eight vehicle classes have compressed GLB assets and matching garage previews",async()=>{
+  assert.equal(vehicles.length,8);
   for(const vehicle of vehicles){
     const glb=await readFile(`public/models/${vehicle.id}.glb`);
     assert.equal(glb.subarray(0,4).toString(),"glTF");

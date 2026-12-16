@@ -2,11 +2,11 @@
 
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, AudioLines, Camera, CarFront, Check,
   ChevronRight, CloudFog, CloudRain, Compass, Crosshair, Drone, Flag, Footprints, Gamepad2, Flashlight, Fuel, Menu, Wrench, CornerUpLeft, CornerUpRight,
-  Map, MapPin, Maximize, Minimize, Navigation, Package, Pause, Play, RotateCcw, Search,
+  Layers, Map, MapPin, Maximize, Minimize, Navigation, Package, Pause, Play, RotateCcw, Search,
   Settings, Sun, Timer, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkLoader } from "@/game/chunks";
@@ -14,6 +14,7 @@ import { dataRoot, toLonLat, type City, type Landmark } from "@/game/geo";
 import { act, attachInput, keys, toggleDrone } from "@/game/input";
 import { useLocale } from "@/game/locale";
 import { watchGamepad } from "@/game/gamepad";
+import { trafficDiagnostics } from "@/game/traffic-rules";
 import { nextInstruction } from "@/game/gps-instructions";
 import { rewards } from "@/game/services";
 import { LoadingSurat, PhotoBar, ServicePanel, WeatherSync } from "./Extras";
@@ -26,8 +27,9 @@ const CityMap = dynamic(() => import("./CityMap"), { ssr: false });
 import { useGameAudio } from "@/game/audio";
 import { audioChannels, channelDefaults } from "@/game/audio-model";
 
-import { loadPilot, matchingBusinesses } from "@/game/pilot";
+import { loadBusinessDirectory, loadPilot, matchingBusinesses, type BusinessDirectory } from "@/game/pilot";
 import { PilotPanel } from "./PilotPanel";
+import { RoadInspectionReadout } from "./RoadInspection";
 
 const CloudSave = dynamic(() => import("./CloudSave"), { ssr:false });
 const emptyPlaces: Landmark[]=[];
@@ -131,6 +133,7 @@ function PlaceHUD({city,places}:{city?:City;places:Landmark[]}) {
   const point=useGame(s=>s.point),hour=useGame(s=>s.hour),weather=useGame(s=>s.weather), mission=useGame(s=>s.mission), destination=useGame(s=>s.destination);
   const realLife=useGame(s=>s.realLife), captures=useGame(s=>Object.keys(s.captureFootprints).length);
   const activeCity=useGame(s=>s.ready), yaw=useGame(s=>s.yaw), speed=useGame(s=>s.speed);
+  const resetVersion=useGame(s=>s.resetVersion),vehicleRecoveryVersion=useGame(s=>s.vehicleRecoveryVersion);
   const sub=city?.landmarks.filter(p=>["suburb","neighbourhood"].includes(p.category)).sort((a,b)=>distance(a.point,point)-distance(b.point,point))[0];
   const nearby=places.find(p=>distance(p.point,point)<145);
   const startDistance=city?distance(point,[city.spawn[0],city.spawn[1]]):0;
@@ -139,7 +142,8 @@ function PlaceHUD({city,places}:{city?:City;places:Landmark[]}) {
   const meters=destination?Math.round(distance(point,destination.point)):0;
   const next=nextInstruction(route,point);
   const Turn=next?.label==="Turn left"?CornerUpLeft:next?.label==="Turn right"?CornerUpRight:Navigation;
-  return <div className="place-hud" data-world-x={point[0]} data-world-z={point[1]} data-world-yaw={yaw} data-speed={speed}>
+  return <div className="place-hud" data-world-x={point[0]} data-world-z={point[1]} data-world-yaw={yaw} data-speed={speed} data-area={area} data-altitude={useGame.getState().altitude}
+    data-nearby-vehicles={trafficDiagnostics.nearby} data-reset-version={resetVersion} data-vehicle-recovery-version={vehicleRecoveryVersion}>
     <div className="mode-tag"><span className={activeCity?"dot online":"dot"} /> {t(mission?missionName[mission.kind]:realLife?"Real Life Mode":"Free roam")}</div>
     <h2>{t(area)}</h2>
     <div className="place-meta"><MapPin size={13}/> {t("Surat, Gujarat")} <span/> <WeatherIcon size={15}/> {clockLabel(hour)}{weatherSource==="open-meteo"&&<abbr title="Open-Meteo">WX</abbr>}{realLife&&captures>0&&<span className="capture-badge">{captures} {t("captured models")}</span>}</div>
@@ -185,6 +189,7 @@ function GameViewport({city,loader,error}: {city?:City;loader?:ChunkLoader;error
   const t=useLocale();
   const world=useRef<HTMLDivElement>(null);
   const photo=useGame(s=>s.photo),site=useGame(s=>s.nearService),interior=useGame(s=>s.interior);
+  const inspection=useGame(s=>s.roadInspection);
   const [fullscreen,setFullscreen]=useState(false);
   const ready=useGame(s=>s.ready), paused=useGame(s=>s.paused),mode=useGame(s=>s.mode),camera=useGame(s=>s.camera),notice=useGame(s=>s.notice);
   const viewTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
@@ -221,8 +226,10 @@ function GameViewport({city,loader,error}: {city?:City;loader?:ChunkLoader;error
       <ModeTool label={mode==="drone"?"Land drone (F)":"Fly drone (F)"} active={mode==="drone"} click={()=>{if(!paused)toggleDrone();}}><Drone size={18}/></ModeTool>
       <ModeTool label="Change camera (C)" click={cycleCamera}><Camera size={17}/></ModeTool>
       <ModeTool label="Photo mode" click={()=>setPhoto(true)}><Crosshair size={17}/></ModeTool>
+      <button type="button" className={`icon-button ${inspection?"tool-active":""}`} aria-label="Data quality overlay" title="Data quality overlay" aria-pressed={inspection} onClick={event=>{useGame.setState({roadInspection:!inspection});event.currentTarget.blur();}}><Layers size={17}/></button>
       <ModeTool label={fullscreen?"Leave fullscreen":"Fullscreen"} click={()=>void toggleFullscreen()}>{fullscreen?<Minimize size={17}/>:<Maximize size={17}/>}</ModeTool>
     </div>
+    {inspection&&ready&&loader&&<RoadInspectionReadout loader={loader}/>}
     {viewLabel&&<div className="camera-toast">{viewLabel}</div>}
     {notice&&<div className="notice" role="status">{notice}</div>}
     {city&&ready&&<div className="mini-wrap">
@@ -259,6 +266,7 @@ function SettingsPanel(){
   const audio=useGame(s=>s.audio), volume=useGame(s=>s.volume), channelLevels=useGame(s=>s.channelLevels);
   const transmission=useGame(s=>s.transmission),cinematicFx=useGame(s=>s.cinematicFx), sensitivity=useGame(s=>s.lookSensitivity);
   const traffic=useGame(s=>s.trafficEnabled);
+  const fov=useGame(s=>s.viewFov),audioProfile=useGame(s=>s.audioProfile),wideDynamics=useGame(s=>s.wideDynamics);
   return <div className="settings-content">
     <div className="setting"><div><strong>{t("Graphics quality")}</strong><small>{t("Controls render distance, shadows and traffic density.")}</small></div>
       <div className="segmented">{(Object.keys(presets) as Quality[]).map(option=><button key={option} type="button" aria-pressed={quality===option} onClick={()=>useGame.setState({quality:option})}>{t(option)}</button>)}</div>
@@ -275,13 +283,16 @@ function SettingsPanel(){
     <div className="setting"><div><strong>{t("Transmission")}</strong><small>{t("Shift with comma and period in Manual.")}</small></div><div className="segmented">{(["Automatic","Manual"] as const).map(option=><button type="button" key={option} aria-pressed={transmission===option} onClick={()=>useGame.setState({transmission:option})}>{t(option)}</button>)}</div></div>
     <div className="setting"><div><strong>{t("Language")}</strong></div><div className="segmented">{([["en","English"],["gu","ગુજરાતી"],["hi","हिन्दी"]] as const).map(([id,label])=><button key={id} type="button" lang={id} aria-pressed={locale===id} onClick={()=>useGame.setState({locale:id})}>{label}</button>)}</div></div>
     <div className="setting"><label htmlFor="look-sensitivity"><strong>{t("Look sensitivity")}</strong></label><input id="look-sensitivity" type="range" min=".25" max="2" step=".05" value={sensitivity} onChange={e=>useGame.setState({lookSensitivity:Number(e.target.value)})}/></div>
+    <div className="setting"><label htmlFor="view-angle"><strong>{t("Field of view")}</strong><small>{fov}° · {t("Real Life Mode")}</small></label><input id="view-angle" type="range" min="45" max="90" step="1" value={fov} onChange={event=>useGame.setState({viewFov:Number(event.target.value)})}/></div>
     <WeatherSync/>
     <details className="audio-mixer"><summary>{t("Spatial audio mixer")}</summary>
+      <div className="segmented" aria-label={t("Sound perspective")}>{(["Auto","Cabin","Exterior"] as const).map(profile=><button key={profile} type="button" aria-pressed={audioProfile===profile} onClick={()=>useGame.setState({audioProfile:profile})}>{t(profile)}</button>)}</div>
+      <label><span>{t("Wide dynamic range")}</span><input type="checkbox" checked={wideDynamics} onChange={event=>useGame.setState({wideDynamics:event.target.checked})}/></label>
       {audioChannels.map(channel=><label key={channel}><span>{t(channel[0].toUpperCase()+channel.slice(1))}</span>
         <input aria-label={t(channel[0].toUpperCase()+channel.slice(1)+" volume")} type="range" min="0" max="1" step=".02"
           value={channelLevels[channel]} onChange={event=>useGame.setState({channelLevels:{...channelLevels,[channel]:Number(event.target.value)}})}/>
         <output>{Math.round(channelLevels[channel]*100)}%</output></label>)}
-      <button type="button" className="secondary-button" onClick={()=>useGame.setState({audio:true,volume:.58,channelLevels:{...channelDefaults}})}>{t("Reset audio levels")}</button>
+      <button type="button" className="secondary-button" onClick={()=>useGame.setState({audio:true,volume:.58,channelLevels:{...channelDefaults},wideDynamics:false,audioProfile:"Auto"})}>{t("Reset audio levels")}</button>
     </details>
     <CloudSave/>
   </div>;
@@ -290,10 +301,23 @@ function SettingsPanel(){
 function MapPanel({city,places}: {city:City;places:Landmark[]}) {
   const t=useLocale();
   const [query,setQuery]=useState("");
+  const deferred=useDeferredValue(query);
+  const [directory,setDirectory]=useState<BusinessDirectory>();
+  const [directoryError,setDirectoryError]=useState(false);
+  const searchDirectory=deferred.trim().length>=2;
+  useEffect(()=>{
+    if(!searchDirectory||directory)return;
+    let active=true;
+    void loadBusinessDirectory().then(result=>{if(active){setDirectory(result);setDirectoryError(false);}}).catch(()=>{if(active)setDirectoryError(true);});
+    return ()=>{active=false;};
+  },[searchDirectory,directory]);
   const pilot=useGame(s=>s.pilot),language=useGame(s=>s.locale);
   const destination=useGame(s=>s.destination), progress=useGame(s=>s.progress),route=useGame(s=>s.route),mission=useGame(s=>s.mission);
-  const searched=matchingBusinesses(pilot?.places??[],query).map(place=>({...place,name:place.names?.[language]??place.name}));
-  const selected=pilot?.places.find(place=>place.id===destination?.id);
+  const searched=useMemo(()=>[...matchingBusinesses(pilot?.places??[],deferred),
+    ...matchingBusinesses(directory?.places??[],deferred).slice(0,18)].map(place=>({...place,name:place.names?.[language]??place.name})),[directory,pilot,deferred,language]);
+  const pilotSelection=pilot?.places.find(place=>place.id===destination?.id);
+  const selected=pilotSelection??directory?.places.find(place=>place.id===destination?.id);
+  const sourceList=pilotSelection?pilot:directory;
   const visible=query.trim()?[...new globalThis.Map([...city.landmarks,...places].map(p=>[p.id,p])).values()].filter(p=>[p.name,t(p.name)].some(name=>name.toLowerCase().includes(query.trim().toLowerCase()))).concat(searched).slice(0,18):places;
   const mapPins=searched.length>0?searched.slice(0,12):places.length?places:city.landmarks.slice(0,12);
   const miles=route.reduce((sum,p,i)=>sum+(i===0?0:distance(p,route[i-1])),0);
@@ -301,7 +325,8 @@ function MapPanel({city,places}: {city:City;places:Landmark[]}) {
     <div className="map-sidebar">
       <label className="searchbox"><Search size={16}/><input aria-label={t("Search locations")} placeholder={t("Search locations")} value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&visible[0])void setDestination(visible[0]);}}/></label>
       {destination&&<div className="destination-card"><Navigation size={16}/><div><strong>{t(destination.name)}</strong><small>{miles? `${(miles/1000).toFixed(1)} km by road`:t("Waypoint")}</small></div>{!mission&&<button className="quiet-icon" aria-label={t("Clear GPS route")} onClick={()=>void setDestination(null)}><X size={15}/></button>}</div>}
-      {pilot&&selected&&<PilotPanel key={selected.id} city={city} survey={pilot} place={selected}/>}
+      {sourceList&&selected&&<PilotPanel key={selected.id} city={city} survey={sourceList} place={{...selected,name:selected.names?.[language]??selected.name}}/>}
+      {searchDirectory&&!directory&&<small role="status" className="pilot-data-note">{t(directoryError?"City directory unavailable":"Loading city directory…")}</small>}
       {pilot&&!selected&&<small className="pilot-data-note">{t("Pilot business data")} · {pilot.capturedAt}</small>}
       <h3>{t(query?"Search results":"Landmarks")}</h3>
       <div className="place-list">
@@ -379,7 +404,7 @@ export default function Simulator() {
   useGameAudio();
   const showMissions=()=>{
     setGarageTab("activities");
-    document.getElementById("missions")?.scrollIntoView({behavior:"smooth",block:"nearest"});
+    requestAnimationFrame(()=>document.getElementById("missions")?.scrollIntoView({behavior:"smooth",block:"nearest"}));
   };
   return <>
     <header className="topbar">
@@ -402,7 +427,7 @@ export default function Simulator() {
         </div>
       </div>
     </header>
-    <main className="dashboard">
+    <main className={`dashboard ${realLife?"real-life-dashboard":""}`}>
       <div className="intro">
         <div><div className="eyebrow"><MapPin size={13}/> {t("GUJARAT, INDIA")}</div><h1>{t("Explore")} <em>{t("Surat.")}</em></h1></div>
         <div className="telemetry"><div className="coords"><Crosshair size={15}/> {coordinate[1].toFixed(4)}° N <span>·</span> {coordinate[0].toFixed(4)}° E</div><span className="sim-tag"><span className={ready?"dot online":"dot"}/> {t(traffic?"Simulated traffic":"Traffic off")}</span></div>
@@ -414,8 +439,8 @@ export default function Simulator() {
         </div>
         <Garage section={garageTab}/>
       </div>
-      <MissionCards places={places}/>
-      <footer className="data-footer"><span>Surat Open World</span><span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a> · <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://overturemaps.org/" target="_blank" rel="noreferrer">Overture Maps</a></span></footer>
+      {(!realLife||garageTab==="activities")&&<MissionCards places={places}/>}
+      <footer className="data-footer"><div className="data-links"><a href="/capture">{t("Capture workspace")}</a><a href="/coverage">Data coverage</a></div><span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a> · <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://overturemaps.org/" target="_blank" rel="noreferrer">Overture Maps</a></span></footer>
     </main>
     <Overlay city={city} places={places}/>
   </>;

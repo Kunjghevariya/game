@@ -33,7 +33,7 @@ export function readGarage(value:unknown):GarageSave {
   if(!value||typeof value!=="object")return output;
   const stored=value as {balance?:unknown;fleet?:Record<string,unknown>};
   output.balance=Math.round(numeric(stored.balance,250,1_000_000));
-  if(stored.fleet&&typeof stored.fleet==="object")for(const kind of ["sports","motorcycle","suv","sedan","scooter","rickshaw","bus"]){
+  if(stored.fleet&&typeof stored.fleet==="object")for(const kind of ["sports","motorcycle","suv","sedan","hatchback","scooter","rickshaw","bus"]){
     const status=stored.fleet[kind] as {fuel?:unknown;condition?:unknown}|undefined;
     if(status&&typeof status==="object")output.fleet[kind]={
       fuel:numeric(status.fuel,100,100),condition:numeric(status.condition,100,100),

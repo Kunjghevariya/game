@@ -4,6 +4,10 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import sharp from "sharp";
 
+const fleet=["sports","motorcycle","suv","sedan","hatchback","scooter","rickshaw","bus"];
+const selected=process.argv[2]?[process.argv[2]]:fleet;
+if(!selected.every(id=>fleet.includes(id)))throw Error("Unknown garage vehicle");
+
 const html=`<!doctype html><html><body style="margin:0">
 <script type="importmap">{"imports":{"three":"/lib/build/three.module.js","three/addons/":"/lib/examples/jsm/"}}</script>
 <script type="module">
@@ -51,12 +55,12 @@ try{
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.waitForFunction(()=>typeof window.draw==="function");
   await mkdir("public/garage",{recursive:true});
-  for(const id of ["sports","motorcycle","suv","sedan","scooter","rickshaw","bus"]){
+  for(const id of selected){
     await page.evaluate(id=>window.draw(id),id);
     const frame=await page.locator("canvas").screenshot({omitBackground:true});
     await writeFile(`public/garage/${id}.webp`,await sharp(frame).webp({quality:88}).toBuffer());
   }
-  console.log("Rendered seven garage previews.");
+  console.log(`Rendered ${selected.length} garage previews.`);
 }finally{
   await browser?.close();
   server.close();

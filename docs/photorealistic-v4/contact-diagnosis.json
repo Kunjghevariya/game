@@ -1,0 +1,28 @@
+{
+  "build": "pre-fix traffic collider diagnostic",
+  "status": "observed-contact",
+  "position": {
+    "x": -433.1214599609375,
+    "y": 0.440390944480896,
+    "z": 125.89285278320312
+  },
+  "heading": 2.284788903937994,
+  "groundY": -0.13999984264373788,
+  "staticSweepFraction": 1,
+  "contacts": [
+    {
+      "kind": "kinematic vehicle",
+      "origin": {
+        "x": -430.143798828125,
+        "y": 0.49000000953674316,
+        "z": 123.25253295898438
+      },
+      "normal": {
+        "x": 0.7557651400566101,
+        "y": 0,
+        "z": -0.6548428535461426
+      },
+      "points": 4
+    }
+  ]
+}

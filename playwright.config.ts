@@ -2,11 +2,12 @@ import { defineConfig } from "@playwright/test";
 
 const channel=process.env.PLAYWRIGHT_CHANNEL;
 const external=process.env.PLAYWRIGHT_BASE_URL;
+const lowGraphics=process.env.SURAT_E2E_LOW_GRAPHICS==="1";
 
 export default defineConfig({
   testDir:"tests",
   testMatch:"**/*.e2e.ts",
-  timeout:65_000,
+  timeout:lowGraphics?120_000:65_000,
   expect:{timeout:15_000},
   fullyParallel:false,
   workers:1,
