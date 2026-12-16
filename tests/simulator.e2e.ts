@@ -35,6 +35,14 @@ async function brake(page:Page) {
   await page.keyboard.up("Space");
 }
 
+async function useTestGamepad(page:Page){
+  await page.addInitScript(()=>{
+    const pad={id:"Surat gameplay test",index:0,mapping:"standard",connected:true,axes:[0,0,0,0],timestamp:0,
+      buttons:Array.from({length:17},()=>({value:0,pressed:false,touched:false}))};
+    Object.defineProperty(navigator,"getGamepads",{value:()=>[pad]});
+  });
+}
+
 test("drive both prototype vehicle classes, switch cameras, walk and take off",async({page})=>{
   const faults:string[]=[];
   page.on("pageerror",e=>faults.push(e.message));
@@ -149,11 +157,7 @@ test("finish a landmark hunt by flying to Dutch Garden and keep the discovery af
   page.on("response",r=>{
     if(r.ok()&&r.url().includes("/data/chunks/"))nearChunks.add(r.url());
   });
-  await page.addInitScript(()=>{
-    const pad={id:"Landmark route test",index:0,mapping:"standard",connected:true,axes:[0,0,0,0],timestamp:0,
-      buttons:Array.from({length:17},()=>({value:0,pressed:false,touched:false}))};
-    Object.defineProperty(navigator,"getGamepads",{value:()=>[pad]});
-  });
+  await useTestGamepad(page);
   await boot(page);
   await page.getByRole("button",{name:/Landmark hunt Discover/}).click();
   await expect(page.locator(".route-hud")).toContainText("Dutch Garden");
@@ -226,20 +230,30 @@ test("Gujarati and Hindi settings survive reload and photo mode downloads a PNG"
 
 test("fuel service charges credits and restores the correct vehicle at the station",async({page})=>{
   await page.addInitScript(()=>localStorage.setItem("surat-garage-v2",JSON.stringify({balance:250,fleet:{sports:{fuel:55,condition:88}}})));
+  await useTestGamepad(page);
   await boot(page,{softwareGraphics:"Low"});
   await expect(page.locator(".vehicle-status button")).toContainText(/55%|56%/);
   const {readFile}=await import("node:fs/promises");
   const city=JSON.parse(await readFile("public/data/city.json","utf8")) as City;
   const fuelStop=serviceSites(city).find(site=>site.id==="nanpura-fuel");
   if(!fuelStop)throw new Error("The city data does not include the Nanpura fuel stop");
-  const hud=page.locator(".place-hud");
-  await page.keyboard.down("w");
-  try{
-    await expect.poll(()=>hud.evaluate((node,[x,z])=>Math.hypot(
-      Number(node.getAttribute("data-world-x"))-x,Number(node.getAttribute("data-world-z"))-z,
-    ),fuelStop.point),{intervals:[100,200,300]}).toBeLessThan(17.5);
-  }finally{await page.keyboard.up("w");}
-  await brake(page);
+  // Stop on a browser frame so slow remote polling cannot keep the accelerator held past the station.
+  const stopped=await page.waitForFunction(([x,z])=>{
+    const hud=document.querySelector<HTMLElement>(".place-hud");
+    if(!hud)return false;
+    const {worldX,worldZ,speed}=hud.dataset;
+    const distance=Math.hypot(Number(worldX)-x,Number(worldZ)-z);
+    const {buttons}=navigator.getGamepads()[0]!;
+    const handbrake=buttons[0]!,throttle=buttons[7]!;
+    if(!handbrake.pressed&&distance>=17){
+      Object.assign(throttle,{pressed:true,value:.55});
+      return false;
+    }
+    Object.assign(throttle,{pressed:false,value:0});
+    Object.assign(handbrake,{pressed:true,value:1});
+    return Number(speed)<=5?distance:false;
+  },fuelStop.point,{polling:"raf",timeout:35_000});
+  expect(await stopped.jsonValue()).toBeLessThan(19);
   await page.getByRole("button",{name:"Open services"}).click();
   const service=page.getByRole("dialog",{name:"Services"});
   const station=service.locator(".service-row").filter({hasText:"Nanpura Fuel Stop"});
@@ -274,10 +288,7 @@ test("walk into Nanpura Motor Works, move in the room and return outside",async(
 });
 
 test("optional weather applies a requested monsoon snapshot and standard gamepad throttle moves the car",async({page})=>{
-  await page.addInitScript(()=>{
-    const buttons=Array.from({length:17},()=>({pressed:false,value:0,touched:false}));
-    Object.defineProperty(navigator,"getGamepads",{value:()=>[{connected:true,mapping:"standard",axes:[0,0,0,0],buttons}]});
-  });
+  await useTestGamepad(page);
   let requested=0;
   await page.route("https://api.open-meteo.com/v1/forecast**",async route=>{
     requested++;
