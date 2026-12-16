@@ -2,7 +2,7 @@
 
 ## Production and gameplay
 
-The updated production build generated `/`, `/capture` and `/coverage`. TypeScript completed without errors. The unit suite passed 78 checks, including the building sweep for all eight vehicles, level-separated routing, traffic yielding and merges, streamed route boundaries, roadside placement, terrain encoding and both endurance itineraries. All 25 Playwright checks passed on the merge build in installed Chrome on the Apple M3. The suite exercised all eight vehicle models under power, a mission, walking, drone flight, camera modes, weather, the map and GPS, the diagnostics overlay, audio and 390-pixel touch controls. The road diagnostics, gamepad driving and traffic settings checks also passed with dead-end avoidance.
+The updated production build generated `/`, `/capture` and `/coverage`. TypeScript completed without errors. The unit suite passed 78 checks, including the building sweep for all eight vehicles, level-separated routing, traffic yielding and merges, streamed route boundaries, roadside placement, terrain encoding and both endurance itineraries. All 25 Playwright checks passed on the final through-traffic build in installed Chrome on the Apple M3. The suite exercised all eight vehicle models under power, a mission, walking, drone flight, camera modes, weather, the map and GPS, the diagnostics overlay, audio and 390-pixel touch controls.
 
 An earlier browser run overlapped two endurance sessions and timed out waiting for gameplay readiness. The full suite passed in isolation. A later concurrent check encountered `ENOSPC` while writing its result. The three V5-specific checks passed after the endurance browsers closed and disposable builds were removed.
 
@@ -85,6 +85,14 @@ The arterial itinerary passed on the junction reservation build (`e7d0e31`) with
 Across 30-second samples the median window averaged 59.9 FPS with 16.7 ms p95 frame time. After-GC JavaScript heap went from 46.2 to 63.5 MiB. The 69 sector requests had a 31.8 ms median and a 207.8 ms p95 on the local server. [Completed arterial trace](evidence/arterial-v5-30m-junction.json)
 
 The arterial repeat on the merge build (`ec691a2`) covered 13.395 km across 13 sectors in 1,671.9 active seconds. The automated driver deviated from the mapped lane near world position (−165 m, 6 m) and exhausted its progress timeout. It made 14 scripted manoeuvres with zero explicit resets and zero automatic recoveries. The median sampled window averaged 59.9 FPS with a 16.8 ms p95. The 69 sector requests had a 28.4 ms p95. [Interrupted arterial repeat](evidence/arterial-v5-merge-repeat-interrupted.json)
+
+### Completed residential drive
+
+The residential itinerary passed on the final through-traffic build (`3211407`) in a separate Chrome session with Medium graphics, the Apple M3 Metal renderer, normal simulated traffic and pedestrians, and the Metro H hatchback. It covered 13.795 km over 1,800.1 active seconds, reached four distinct waypoints and visited 12 sectors. It spent 93.1% of active time above 5 km/h. The driver made two scripted recovery manoeuvres. The game recorded zero explicit resets, zero automatic recoveries, zero browser errors and zero host pauses. The input watchdog never fired, and the test ended with no unresolved stall.
+
+Across 30-second samples the median window averaged 59.8 FPS with 16.7 ms p95 frame time. After-GC JavaScript heap went from 47.0 to 72.9 MiB. The 64 sector requests had a 10.0 ms median and a 21.0 ms p95 on the local server. Nearby simulated vehicles appeared in 35 of the 60 samples. [Completed residential trace](evidence/residential-v5-30m-final.json)
+
+The final build also passed a 240.1-second arterial smoke test with normal traffic. It travelled 2.005 km across five sectors, with zero scripted manoeuvres or game recoveries. This extends arterial coverage to the final build alongside the earlier 30-minute arterial pass. [Final-build arterial smoke](evidence/arterial-v5-final-smoke.json)
 
 ```sh
 SOAK_REPORT=.captures/endurance/arterial.json SOAK_URL=http://localhost:3153 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_ARTERIAL=1 node scripts/drive-soak.mjs
