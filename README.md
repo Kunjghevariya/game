@@ -50,6 +50,8 @@ Real Life Mode opens by default with cockpit driving, a compact instrument displ
 
 The **Capture workspace** organizes approved imagery, local privacy review, footprint association and survey observations. It displays measured provider coverage and the Nanpura capture corridor. Real reconstructions require approved source material and independent checkpoints. The playable city uses its mapped footprints and procedural facades while that evidence is collected. [V4 audit](docs/photorealistic-v4/AUDIT.md) · [Capture and import guide](docs/photorealistic-v4/CAPTURE-GUIDE.md) · [Verification](docs/photorealistic-v4/VERIFICATION.md)
 
+V5 adds `/coverage` for published imagery, terrain and field-evidence coverage. Enable **Data quality overlay** during play to compare mapped road geometry with live collision geometry. Five licensed reference recordings provide a sedan engine, horn, tyre and generic crossroads ambience. [V5 audit](docs/real-world-v5/AUDIT.md) · [Imagery inventory](docs/real-world-v5/IMAGERY-COVERAGE.md) · [Road and terrain diagnostics](docs/real-world-v5/ROAD-GEOMETRY.md) · [V5 verification](docs/real-world-v5/VERIFICATION.md)
+
 ## Repository
 
 | Path | Contents |

@@ -37,10 +37,11 @@ test("the public coverage dashboard reports reviewed imagery, real terrain and d
 test("a real recording pack loads and plays via the horn and sedan controls",async({page})=>{
   const names:string[]=[];
   await page.addInitScript(()=>{
-    const decoded=new WeakSet<AudioBuffer>(), used:number[]=[];
+    const decoded=new WeakSet<AudioBuffer>(), used:number[]=[], retired:number[]=[];
     const NativeContext=window.AudioContext;
     const decode=NativeContext.prototype.decodeAudioData;
     const start=AudioBufferSourceNode.prototype.start;
+    const stop=AudioBufferSourceNode.prototype.stop;
     let active:AudioContext|undefined;
     window.AudioContext=new Proxy(NativeContext,{
       construct(Context,[options]){
@@ -53,12 +54,17 @@ test("a real recording pack loads and plays via the horn and sedan controls",asy
       if(this.buffer&&decoded.has(this.buffer))used.push(this.buffer.duration);
       return start.apply(this,args);
     };
+    AudioBufferSourceNode.prototype.stop=function(...args){
+      if(this.buffer&&decoded.has(this.buffer))retired.push(this.buffer.duration);
+      return stop.apply(this,args);
+    };
     Object.defineProperty(window,"recordedPlayback",{value:used});
+    Object.defineProperty(window,"retiredPlayback",{value:retired});
     Object.defineProperty(window,"recordedPlaybackState",{get:()=>active?.state});
   });
-  const played=async (id:string)=>{
+  const seen=async (id:string,list:"recordedPlayback"|"retiredPlayback"="recordedPlayback")=>{
     const duration=recordings.recordings.find(take=>take.id===id)!.duration;
-    return page.evaluate(duration=>(window as unknown as {recordedPlayback:number[]}).recordedPlayback.some(value=>Math.abs(value-duration)<.014),duration);
+    return page.evaluate(({duration,list})=>(Reflect.get(window,list) as number[]).some(value=>Math.abs(value-duration)<.014),{duration,list});
   };
   page.on("response",response=>{if(response.ok()&&response.url().includes("/v4/audio/"))names.push(response.url());});
   await page.goto("/");
@@ -68,13 +74,15 @@ test("a real recording pack loads and plays via the horn and sedan controls",asy
   await expect.poll(()=>page.evaluate(()=>Reflect.get(window,"recordedPlaybackState"))).toBe("running");
   await page.keyboard.press("h");
   await expect.poll(()=>names.some(url=>url.includes("recorded-car-horn"))).toBe(true);
-  await expect.poll(()=>played("recorded-car-horn")).toBe(true);
+  await expect.poll(()=>seen("recorded-car-horn")).toBe(true);
   await page.getByRole("button",{name:/Metro S/}).click();
   await expect.poll(()=>names.some(url=>url.includes("peugeot-107-idle-reference"))).toBe(true);
   await page.keyboard.down("w");
   try{
     await expect.poll(()=>names.some(url=>url.includes("peugeot-107-driving-reference"))).toBe(true);
-    await expect.poll(()=>played("peugeot-107-driving-reference")).toBe(true);
+    await expect.poll(()=>seen("peugeot-107-driving-reference")).toBe(true);
   }
   finally{await page.keyboard.up("w");}
+  await page.getByRole("button",{name:/Select Pulse GT/}).click();
+  await expect.poll(()=>seen("peugeot-107-driving-reference","retiredPlayback")).toBe(true);
 });

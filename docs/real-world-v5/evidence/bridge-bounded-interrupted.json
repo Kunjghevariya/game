@@ -1,0 +1,173 @@
+{
+  "targetSeconds": 1800,
+  "hostGaps": [],
+  "samples": [
+    {
+      "seconds": 0,
+      "position": [
+        -1422.243408203125,
+        -387.30426025390625
+      ],
+      "speed": 0,
+      "heapMiB": 115.17447185516357,
+      "afterGcMiB": 59.07603168487549,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 16,
+        "Framebuffer": 46,
+        "Buffer": 1038,
+        "Program": 27,
+        "VertexArray": 401
+      },
+      "fps": 54.88276845627333,
+      "medianMs": 16.699999999999818,
+      "p95Ms": 16.799999999999272,
+      "draws": 109
+    },
+    {
+      "seconds": 30,
+      "position": [
+        -1623.630859375,
+        -238.7283172607422
+      ],
+      "speed": 31,
+      "heapMiB": 126.2739725112915,
+      "afterGcMiB": 58.08257484436035,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 16,
+        "Framebuffer": 46,
+        "Buffer": 838,
+        "Program": 26,
+        "VertexArray": 343
+      },
+      "fps": 59.10193081872184,
+      "medianMs": 16.69999999999709,
+      "p95Ms": 16.700000000004366,
+      "draws": 107
+    },
+    {
+      "seconds": 60,
+      "position": [
+        -1656.4814453125,
+        -213.78724670410156
+      ],
+      "speed": 0,
+      "heapMiB": 69.52783489227295,
+      "afterGcMiB": 58.96566581726074,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 16,
+        "Framebuffer": 46,
+        "Buffer": 858,
+        "Program": 26,
+        "VertexArray": 349
+      },
+      "fps": 60.00227180093679,
+      "medianMs": 16.69999999999709,
+      "p95Ms": 16.70000000001164,
+      "draws": 113
+    },
+    {
+      "seconds": 90,
+      "position": [
+        -1656.4814453125,
+        -213.78724670410156
+      ],
+      "speed": 0,
+      "heapMiB": 85.91350173950195,
+      "afterGcMiB": 59.42767906188965,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+      "resources": {
+        "Texture": 18,
+        "Framebuffer": 82,
+        "Buffer": 858,
+        "Program": 38,
+        "VertexArray": 458
+      },
+      "fps": 59.103229200657964,
+      "medianMs": 16.69999999999709,
+      "p95Ms": 16.70000000001164,
+      "draws": 113
+    }
+  ],
+  "sectors": [
+    "-6_-2",
+    "-7_-2",
+    "-7_-1"
+  ],
+  "meters": 291.5543002147842,
+  "movingSeconds": 35.17897154099996,
+  "resets": 0,
+  "recoveries": 0,
+  "errors": [
+    "The shuttle stopped making progress on the mapped course."
+  ],
+  "traffic": true,
+  "bridgeStart": [
+    -1422.243408203125,
+    -387.30426025390625
+  ],
+  "course": {
+    "layout": "arterial",
+    "narrowMeters": null,
+    "distance": 292,
+    "start": [
+      -1422.243408203125,
+      -387.30426025390625
+    ],
+    "end": [
+      -1656.6691415576004,
+      -213.31942871041517
+    ]
+  },
+  "courseLegs": 1,
+  "actualSeconds": 98.45396129100001,
+  "distanceFromStart": 291.5057667012714,
+  "chunkRequests": 62,
+  "sectorMedianMs": 28.626,
+  "sectorP95Ms": 111.678,
+  "stall": {
+    "player": {
+      "x": -1656.4814453125,
+      "z": -213.78724670410156,
+      "yaw": -0.8031621440341935,
+      "speed": 0,
+      "y": 6,
+      "traffic": [
+        {
+          "x": -1645.1,
+          "z": -222.7,
+          "y": 6.3,
+          "speed": 0,
+          "yaw": -0.925
+        },
+        {
+          "x": -1652.8,
+          "z": -216.9,
+          "y": 6.3,
+          "speed": 0,
+          "yaw": -0.93
+        },
+        {
+          "x": -1649,
+          "z": -219.8,
+          "y": 6.3,
+          "speed": 0,
+          "yaw": -0.93
+        }
+      ],
+      "gear": "N"
+    },
+    "index": 78,
+    "reverse": true,
+    "control": [
+      0.3192651962764892,
+      0,
+      0,
+      true
+    ]
+  },
+  "protocol": "bounded forward and reverse course",
+  "outcome": "stopped on unresolved progress failure"
+}

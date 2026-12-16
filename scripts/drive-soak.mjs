@@ -214,7 +214,7 @@ try{
   const clearance=tour||residentialShuttle?tourClearance(city,
     cell=>JSON.parse(readFileSync(`public/data/chunks/${cell}.json`,"utf8"))):undefined;
   const goals=arterial?[{label:"Central Surat arterial approach",x:-20,z:120},{label:"West-bank bridge approach",x:-1070,z:-550},{label:"North Tapi corridor",x:-500,z:-950},
-    {label:"North-west Surat corridor",x:allowRestart?-880:-1120,z:allowRestart?-1200:-1240},{label:"Adajan north corridor",x:-1880,z:-1100},{label:"Nanpura approach",x:-20,z:120}]:[
+    {label:"North-west Surat corridor",x:allowRestart?-880:-1120,z:allowRestart?-1200:-1240},{label:"Adajan north corridor",x:-1880,z:-1100},{label:"Nanpura approach",x:-503,z:184}]:[
     {label:"Old-city residential approach",x:180,z:135},{label:"Nanpura",x:-503,z:184},{label:"Central Surat connecting street",x:-20,z:120}];
   // This separate test route bypasses the overlapping inferred ramp around
   // 21.194 N, 72.799 E; it does not subtract roads from the playable city.
@@ -224,11 +224,15 @@ try{
   const banned=new Set(rampExclusions);
   const follow={index:0};
   function plan(goal){
+    let fallback=null;
+    const forwardDistance=dist(p,goal);
     for(const minimum of arterial?[2,1,0]:[0]){
       const candidate=tourPath(lanes,p,goal,banned,clearance,minimum,true);
-      if(candidate)return candidate;
+      if(!candidate)continue;
+      if(!arterial||candidate.length<=forwardDistance*1.75+225)return candidate;
+      if(!fallback||candidate.length<fallback.length)fallback=candidate;
     }
-    return null;
+    return fallback;
   }
   let destination=0,route=tour?plan(goals[0]):null;
   let detour=null,escape=0,blockedAt=0,lastGoodProgress=performance.now();
