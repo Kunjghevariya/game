@@ -113,6 +113,11 @@ test.describe("touch viewport",()=>{
     await expect(throttle).toBeVisible();
     const bounds=await throttle.boundingBox();
     expect(bounds).toBeTruthy();
+    const handbrake=await page.getByRole("button",{name:"Handbrake",exact:true}).boundingBox();
+    const speedometer=await page.locator(".speedometer").boundingBox();
+    expect(handbrake).toBeTruthy();
+    expect(speedometer).toBeTruthy();
+    expect(speedometer!.y+speedometer!.height).toBeLessThan(handbrake!.y);
     const client=await page.context().newCDPSession(page);
     const x=bounds!.x+bounds!.width/2,y=bounds!.y+bounds!.height/2;
     await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y}]});

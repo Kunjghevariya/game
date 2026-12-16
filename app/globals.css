@@ -356,3 +356,4 @@ kbd{background:#263733;border-color:#4a655b;color:#e1e6d6}
 .real-life-dashboard .route-hud {background:#142328dd;border-color:#9dc1b452}
 .real-life-dashboard .mini-caption kbd {display:none}
 @media(max-width:710px){.real-life-dashboard .speedometer{bottom:14px;width:73px;height:73px}.real-life-dashboard .speed-read output:not(.gear){font-size:25px}}
+@media(pointer:coarse){.real-life-dashboard .speedometer{bottom:58px}}

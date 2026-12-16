@@ -1,0 +1,39 @@
+{
+  "device": "Vivo I2012",
+  "android": "14",
+  "browser": "Chrome/159.0.8154.58",
+  "low": true,
+  "before": {
+    "x": -503.3999938964844,
+    "z": 183.8000030517578,
+    "speed": 0,
+    "resets": 0,
+    "recoveries": 0
+  },
+  "after": {
+    "x": -490.6580505371094,
+    "z": 173.45692443847656,
+    "speed": 49,
+    "resets": 0,
+    "recoveries": 0
+  },
+  "distanceMetres": 16.411471468885313,
+  "profile": {
+    "renderer": "ANGLE (Qualcomm, Adreno (TM) 650, OpenGL ES 3.2)",
+    "viewport": [
+      392,
+      784
+    ],
+    "devicePixelRatio": 2.75,
+    "scenePixels": [
+      293,
+      394
+    ],
+    "touchPoints": 5,
+    "overflows": false,
+    "frames": 115,
+    "fps": 56.75648998124567,
+    "p95Ms": 33.40000000000009
+  },
+  "errors": []
+}
