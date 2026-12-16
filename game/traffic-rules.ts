@@ -8,6 +8,10 @@ export function junctionAspect(x:number,z:number,yaw:number,elapsed:number) {
   return stage<9.4?"green":stage<11.5?"amber":"red" as const;
 }
 
+export function canEnterJunction(aspect:ReturnType<typeof junctionAspect>,remaining:number,speed:number) {
+  return remaining<=1.8||aspect==="green"||aspect==="amber"&&remaining<=speed*.7;
+}
+
 export function followingSpeed(currentLimit:number,gap:number,otherSpeed:number) {
   return Math.min(currentLimit,Math.max(0,otherSpeed*.58+(gap-4.8)*.92));
 }

@@ -8,7 +8,7 @@ import type { ChunkLoader } from "@/game/chunks";
 import type { Chunk, Road } from "@/game/geo";
 import { audioWorld } from "@/game/audio-model";
 import { presets, useGame, vehicles } from "@/game/store";
-import { canCross, followingSpeed, junctionAspect, oncomingYieldOffset, overlapsRecovery, trafficDiagnostics, trafficLaneOffset, trafficVehicleScale } from "@/game/traffic-rules";
+import { canCross, canEnterJunction, followingSpeed, junctionAspect, oncomingYieldOffset, overlapsRecovery, trafficDiagnostics, trafficLaneOffset, trafficVehicleScale } from "@/game/traffic-rules";
 
 type Lane = {id:string;road:Road; from:Node; to:Node; angle:number; length:number; reverse:boolean};
 type Node = {id:string;x:number; z:number; y:number; lanes:Lane[]; signal:boolean};
@@ -176,9 +176,11 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
     const nearby:string[]=[];
     for(const actor of carPool.current){
       const l=actor.lane;
-      if(l&&(1-actor.t)*l.length<6&&l.to.lanes.length>=3){
+      if(!l||l.to.lanes.length<3)continue;
+      const remaining=(1-actor.t)*l.length;
+      if(remaining<6&&canEnterJunction(stateAt(l.to,l.angle,a.sim),remaining,actor.speed)){
         const other=reserved.get(l.to.id);
-        if(!other||((1-actor.t)*l.length<(1-other.t)*other.lane!.length))reserved.set(l.to.id,actor);
+        if(!other||remaining<(1-other.t)*other.lane!.length)reserved.set(l.to.id,actor);
       }
     }
     for(let i=0;i<carCount;i++){
@@ -209,7 +211,7 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
         let speed=(l.road[7]>=3?12.5:l.road[7]>=2?9.5:6.6)*(state.weather==="Monsoon"?.73:1);
         const remaining=(1-actor.t)*l.length;
         const aspect=stateAt(l.to,l.angle,a.sim), priority=reserved.get(l.to.id);
-        if(aspect==="red"||aspect==="amber"&&remaining>actor.speed*.7||priority&&priority!==actor&&priority.lane?.from!==l.from){
+        if(!canEnterJunction(aspect,remaining,actor.speed)||priority&&priority!==actor&&priority.lane?.from!==l.from){
           speed=Math.min(speed,Math.max(0,(remaining-3.2)*1.35));
         }
         const avoid=(x:number,z:number,range:number,otherSpeed=0,buffer=0,headingDot=1)=>{
@@ -227,6 +229,9 @@ export function Traffic({chunks,loader}:{chunks:Chunk[];loader:ChunkLoader}){
         }
         for(const other of carPool.current)if(other!==actor&&other.lane&&Math.abs(actor.y-other.y)<2){
           const headingDot=Math.cos(other.angle-l.angle);
+          // The reserved vehicle can approach the crossing queue at low speed.
+          // The shape sweep still stops it when another body occupies its path.
+          if(priority===actor&&other.lane.to===l.to&&Math.abs(headingDot)<.62){speed=Math.min(speed,3);continue;}
           avoid(other.x,other.z,1.6,headingDot>.6?other.speed:0,0,headingDot);
         }
         for(const other of pedPool.current)if(other.lane)avoid(other.x,other.z,1.12);

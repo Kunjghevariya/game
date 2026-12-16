@@ -2,7 +2,7 @@
 
 ## Production and gameplay
 
-The production build generated `/`, `/capture` and `/coverage`. TypeScript completed without errors. The unit suite passed 69 checks, including the building sweep for all eight vehicles, level-separated routing, the holding brake, road clearance and terrain encoding. All 25 Playwright checks passed in installed Chrome on the Apple M3 with the endurance browsers closed. The suite exercised all eight vehicle models under power, a mission, walking, drone flight, camera modes, weather, the map and GPS, the diagnostics overlay, audio and 390-pixel touch controls.
+The updated production build generated `/`, `/capture` and `/coverage`. TypeScript completed without errors. The unit suite passed 72 checks, including the building sweep for all eight vehicles, level-separated routing, traffic yielding, roadside placement and terrain encoding. All 25 Playwright checks passed in installed Chrome on the Apple M3 with the endurance browsers closed. The suite exercised all eight vehicle models under power, a mission, walking, drone flight, camera modes, weather, the map and GPS, the diagnostics overlay, audio and 390-pixel touch controls.
 
 An earlier browser run overlapped two endurance sessions and timed out waiting for gameplay readiness. The full suite passed in isolation. A later concurrent check encountered `ENOSPC` while writing its result. The three V5-specific checks passed after the endurance browsers closed and disposable builds were removed.
 
@@ -61,9 +61,18 @@ An arterial reroute reached two area waypoints and covered 1.318 km over 272.6 a
 
 The residential retry reached three distinct area waypoints across eight visited sectors. The first logged mode change was at 973.6 active seconds, when the HUD showed drone altitude and the gear indicator was absent. The trace includes movement after the mode change. Driving telemetry before and after that point cannot be treated as a single lap. The runner now stops as soon as the driving gear disappears. [Residential mode-exit trace](evidence/residential-v5-mode-exit-interrupted.json)
 
+After the tree-placement fix, the arterial retry passed the affected carriageway and reached three waypoints, then stalled near Gandhi Bag. The residential retry stopped in a queue south of the Nanpura waypoint. A junction can now reserve the crossing only for an eligible approach, while vehicles already entering can clear on a changing signal. The final arterial itinerary keeps its checkpoints on the main-road corridor.
+
+| Traffic-enabled trial after the tree fix | Active run | Distance | Travelled sectors | Scripted manoeuvres | Resets | Automatic recoveries | Median sampled FPS | Median sampled p95 | After-GC heap, initial → last |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Arterial to Gandhi Bag, interrupted | 535.4 s | 3.721 km | 11 | 4 | 0 | 0 | 59.8 | 16.8 ms | 46.1 → 67.7 MiB |
+| Residential queue, interrupted | 357.2 s | 1.924 km | 8 | 3 | 0 | 0 | 59.7 | 16.8 ms | 46.8 → 61.2 MiB |
+
+The arterial retry fetched 63 sectors with 41.9 ms p95 request latency on the local server. The residential retry fetched 52 with 11.9 ms p95. Both used the Apple M3 Metal renderer. [Gandhi Bag stall](evidence/arterial-v5-gandhi-bag-interrupted.json) · [Residential queue trace](evidence/residential-v5-queue-interrupted.json)
+
 ```sh
-SOAK_URL=http://localhost:3149 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_ARTERIAL=1 node scripts/drive-soak.mjs
-SOAK_URL=http://localhost:3149 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_VEHICLE='Metro H' node scripts/drive-soak.mjs
+SOAK_URL=http://localhost:3150 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_ARTERIAL=1 node scripts/drive-soak.mjs
+SOAK_URL=http://localhost:3150 SOAK_SECONDS=1800 SOAK_TOUR=1 SOAK_VEHICLE='Metro H' node scripts/drive-soak.mjs
 ```
 
 ## Asset evidence

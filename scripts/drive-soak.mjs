@@ -233,8 +233,7 @@ try{
   const clearance=tour||residentialShuttle?tourClearance(city,
     cell=>JSON.parse(readFileSync(`public/data/chunks/${cell}.json`,"utf8"))):undefined;
   const goals=arterial?[{label:"Northbound arterial",x:-37,z:-214},{label:"Central eastbound connector",x:214,z:-268},
-    {label:"Southbound arterial",x:-245,z:370},{label:"Surat Castle approach",x:280,z:-692},
-    {label:"Eastern connector",x:580,z:90},{label:"Nanpura approach",x:-503,z:184}]:[
+    {label:"Southbound arterial",x:-245,z:370},{label:"Eastern arterial link",x:278,z:-155}]:[
     {label:"Old-city residential approach",x:180,z:135},{label:"Nanpura",x:-503,z:184},
     {label:"Central Surat connecting street",x:-20,z:120},{label:"Eastern residential streets",x:455,z:325}];
   // This separate test route bypasses the overlapping inferred ramp around
