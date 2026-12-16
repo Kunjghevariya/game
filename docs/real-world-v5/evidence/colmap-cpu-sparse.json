@@ -1,0 +1,14 @@
+{
+  "fixture": "Seven procedural 960x720 images of overlapping textured cards at varied depths",
+  "machine": "Apple M3, 8 GiB unified memory, macOS 27.2.1",
+  "colmapVersion": "4.2.1",
+  "gpuEnabled": false,
+  "matcher": "exhaustive SIFT CPU brute force",
+  "defaultMatcherFailure": "FAISS ArrayInvertedLists::is_empty asserted inverted_list_context == nullptr",
+  "registeredImages": 7,
+  "sparsePoints": 5661,
+  "observations": 38675,
+  "meanReprojectionErrorPx": 0.275851,
+  "plySha256": "07df01cd7a8afc24e5b09954416c7eb810a6603fe820b27951c20ac8897f067a",
+  "verifiedSuratReconstructions": 0
+}

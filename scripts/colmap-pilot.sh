@@ -8,13 +8,16 @@ fi
 command -v colmap >/dev/null || { echo "COLMAP is required for this optional reconstruction step" >&2; exit 1; }
 [[ -d "$1" ]] || { echo "Image directory is missing" >&2; exit 1; }
 if [[ ${3:-} == --texture ]]; then colmap mesh_texturer -h >/dev/null 2>&1 || { echo "This COLMAP build lacks mesh_texturer" >&2; exit 1; }; fi
-mkdir -p "$2/sparse"
-colmap feature_extractor --database_path "$2/capture.db" --image_path "$1" --FeatureExtraction.use_gpu "${SURAT_COLMAP_GPU:-0}"
-if [[ ${SURAT_COLMAP_MATCHER:-sequential} == exhaustive ]]; then
-  colmap exhaustive_matcher --database_path "$2/capture.db" --FeatureMatching.use_gpu "${SURAT_COLMAP_GPU:-0}"
-else
-  colmap sequential_matcher --database_path "$2/capture.db" --FeatureMatching.use_gpu "${SURAT_COLMAP_GPU:-0}"
+gpu=${SURAT_COLMAP_GPU:-0}
+matcher=sequential_matcher
+if [[ ${SURAT_COLMAP_MATCHER:-sequential} == exhaustive ]]; then matcher=exhaustive_matcher; fi
+matching_args=(--FeatureMatching.use_gpu "$gpu")
+if [[ $gpu == 0 && ${SURAT_COLMAP_CPU_BRUTE_FORCE:-0} == 1 ]]; then
+  matching_args+=(--SiftMatching.cpu_brute_force_matcher 1)
 fi
+mkdir -p "$2/sparse"
+colmap feature_extractor --database_path "$2/capture.db" --image_path "$1" --FeatureExtraction.use_gpu "$gpu"
+colmap "$matcher" --database_path "$2/capture.db" "${matching_args[@]}"
 colmap mapper --database_path "$2/capture.db" --image_path "$1" --output_path "$2/sparse"
 model="$2/sparse/${SURAT_COLMAP_MODEL:-0}"
 [[ -f "$model/images.bin" ]] || { echo "No mapped image model at $model" >&2; exit 1; }

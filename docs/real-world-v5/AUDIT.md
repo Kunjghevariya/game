@@ -13,20 +13,15 @@
 
 ## Workstation and reconstruction
 
-The local host is an Apple M3 with 8 GiB of unified memory on macOS 27.2.1. Homebrew confirmed FFmpeg 9.1 was already current. Blender 5.3.1 installed successfully, launched from the terminal and exported separate visual and collision GLBs from a procedural smoke-test scene through the existing exporter. The fixture counts as zero field reconstructions. The QGIS download alone is 1.82 GB before extraction, and Homebrew reported more than 40 missing COLMAP dependencies. Free space was about 1.3 GiB after the Blender install and removal of its downloaded installer. COLMAP and QGIS remain pending on the local volume. No account or paid compute is required for the inventory or terrain import.
+The local host is an Apple M3 with 8 GiB of unified memory on macOS 27.2.1. Homebrew confirmed FFmpeg 9.1 and installed COLMAP 4.2.1 without GPU support. Blender 5.3.1 ran the existing exporter and generated separate visual and collision GLBs from a procedural scene. The QGIS download alone is 1.82 GB before extraction. Installation remains pending while free space is about 1.8 GiB. The inventory and terrain import work locally without paid compute.
 
-Install the remaining tools once sufficient capacity is available.
+The default CPU matcher aborted in FAISS on the installed COLMAP build. The optional brute-force matcher registered all seven procedural fixture images and exported a sparse cloud with 5,661 points. The mean reprojection error was 0.276 px on that fixture. The measured count of reconstructed Surat buildings remains zero. [COLMAP matcher option](https://github.com/colmap/colmap/blob/main/src/colmap/feature/sift.h) · [CPU smoke-test evidence](evidence/colmap-cpu-sparse.json)
 
 ```sh
-brew install colmap
-brew install --cask qgis
-colmap -h
-ffmpeg -version
-/Applications/Blender.app/Contents/MacOS/Blender --version
-command -v colmap ffprobe
+SURAT_COLMAP_CPU_BRUTE_FORCE=1 bash scripts/colmap-pilot.sh /path/to/approved-images /path/to/fresh-work-dir
 ```
 
-Use the local M3 for capture review, image masking, GIS extraction and Blender cleanup. The FFmpeg path, Python Pillow terrain import and Blender GLB export ran here. CPU feature extraction, matching and sparse alignment are available with an appropriate COLMAP build. The local COLMAP and QGIS stages remain untested. Use an NVIDIA CUDA worker with a CUDA-enabled COLMAP build for dense stereo and fusion. Copy the privacy-reviewed images and survey manifest to the worker and run `SURAT_COLMAP_GPU=1 bash scripts/colmap-pilot.sh /path/to/images /path/to/reconstruction --texture`. Confirm `patch_match_stereo` and `mesh_texturer` are present in the selected build. A CUDA Nerfstudio build can train splats from aligned cameras separately. Export the visual and collider objects to the same local model frame, register them against measured controls and use independent checkpoints before committing a runtime asset. [COLMAP FAQ](https://colmap.github.io/faq.html) · [Nerfstudio installation](https://docs.nerf.studio/quickstart/installation.html) · [V4 capture guide](../photorealistic-v4/CAPTURE-GUIDE.md)
+Add `SURAT_COLMAP_MATCHER=exhaustive` for a small unordered image set. Use a CUDA-enabled COLMAP build for dense stereo and fusion. Copy the privacy-reviewed images and survey manifest to the worker and run `SURAT_COLMAP_GPU=1 bash scripts/colmap-pilot.sh /path/to/images /path/to/reconstruction --texture`. Confirm `patch_match_stereo` and `mesh_texturer` are present in the selected build. A CUDA Nerfstudio build can train splats from aligned cameras separately. Export the visual and collider objects to the same local model frame, register them against measured controls and use independent checkpoints before committing a runtime asset. [COLMAP CLI](https://colmap.github.io/cli.html) · [Nerfstudio installation](https://docs.nerf.studio/quickstart/installation.html) · [V4 capture guide](../photorealistic-v4/CAPTURE-GUIDE.md)
 
 ## Asset provenance
 
